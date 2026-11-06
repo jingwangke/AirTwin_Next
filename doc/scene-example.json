@@ -1,0 +1,34 @@
+{
+  "name": "低空仿真示例场景",
+  "description": "仅为配置示例，不包含建筑或仿真结果",
+  "bounds": {
+    "originLongitude": 113.35,
+    "originLatitude": 23.15,
+    "widthM": 1500,
+    "lengthM": 2600,
+    "maxAltitudeM": 200
+  },
+  "baseStations": [
+    {
+      "id": "BS1",
+      "name": "基站一",
+      "xM": 100,
+      "yM": 200,
+      "heightM": 30,
+      "sectors": [
+        {
+          "id": "S1",
+          "pattern": "SECTOR",
+          "azimuthDeg": 120,
+          "mechanicalTiltDeg": 3,
+          "electricalTiltDeg": 6,
+          "txPowerDbm": 43,
+          "antennaGainDbi": 17,
+          "frequencyMhz": 3500,
+          "bandwidthMhz": 100,
+          "txPorts": 8
+        }
+      ]
+    }
+  ]
+}

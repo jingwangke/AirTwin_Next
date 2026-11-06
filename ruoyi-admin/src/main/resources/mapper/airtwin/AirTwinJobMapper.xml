@@ -1,0 +1,127 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ruoyi.web.airtwin.mapper.AirTwinJobMapper">
+    <select id="selectOwnedProject" resultType="java.util.LinkedHashMap" useCache="false" flushCache="true">
+        SELECT id FROM at_project WHERE id=#{projectId} AND owner_id=#{owner} <if test="lock">FOR UPDATE</if>
+    </select>
+
+    <select id="lockOwner" resultType="java.util.LinkedHashMap" useCache="false" flushCache="true">
+        SELECT user_id FROM sys_user WHERE user_id=#{owner} FOR UPDATE
+    </select>
+
+    <select id="selectByRequestKey" resultType="java.util.LinkedHashMap" useCache="false" flushCache="true">
+        SELECT * FROM at_job WHERE created_by=#{owner} AND request_key=#{requestKey}
+    </select>
+
+    <select id="lockRadioSource" resultType="java.util.LinkedHashMap" useCache="false" flushCache="true">
+        SELECT kind,state,scene_id,scene_version,result FROM at_job WHERE id=#{id} AND project_id=#{projectId} FOR UPDATE
+    </select>
+
+    <select id="countOwnerActiveJobs" resultType="long" useCache="false" flushCache="true">
+        SELECT COUNT(*) FROM at_job WHERE created_by=#{owner} AND state IN ('QUEUED','RUNNING','CANCEL_REQUESTED')
+    </select>
+
+    <insert id="insertJob">
+        INSERT INTO at_job(id,project_id,scene_id,scene_version,created_by,kind,state,options,request_key) VALUES(#{id},#{projectId},#{sceneId},#{version},#{owner},#{kind},'QUEUED',#{options},#{requestKey})
+    </insert>
+
+    <insert id="insertDependency">
+        INSERT INTO at_job_dependency(job_id,source_job_id) VALUES(#{jobId},#{sourceId})
+    </insert>
+
+    <select id="selectJob" resultType="java.util.LinkedHashMap" useCache="false" flushCache="true">
+        SELECT id,project_id,scene_id,scene_version,created_by,kind,state,progress,error_message,attempts,created_at,updated_at <if test="result">,result</if> FROM at_job WHERE id=#{id} AND project_id=#{projectId}
+    </select>
+
+    <select id="selectInput" resultType="java.util.LinkedHashMap" useCache="false" flushCache="true">
+        SELECT j.id,j.kind,j.scene_id,j.scene_version,j.options,r.content_sha256,d.source_job_id AS radio_job_id FROM at_job j JOIN at_scene_revision r ON r.scene_id=j.scene_id AND r.version=j.scene_version LEFT JOIN at_job_dependency d ON d.job_id=j.id WHERE j.id=#{id} AND j.project_id=#{projectId}
+    </select>
+
+    <select id="countJobs" resultType="long" useCache="false" flushCache="true">
+        SELECT COUNT(*) FROM at_job WHERE project_id=#{projectId} <if test="kind != null">AND kind=#{kind}</if> <if test="state != null">AND state=#{state}</if> <if test="sceneId != null">AND scene_id=#{sceneId}</if> <if test="sceneVersion != null">AND scene_version=#{sceneVersion}</if>
+    </select>
+
+    <select id="selectJobs" resultType="java.util.LinkedHashMap" useCache="false" flushCache="true">
+        SELECT id,project_id,scene_id,scene_version,created_by,kind,state,progress,error_message,attempts,created_at,updated_at FROM at_job WHERE project_id=#{projectId} <if test="kind != null">AND kind=#{kind}</if> <if test="state != null">AND state=#{state}</if> <if test="sceneId != null">AND scene_id=#{sceneId}</if> <if test="sceneVersion != null">AND scene_version=#{sceneVersion}</if> ORDER BY created_at DESC,id DESC LIMIT #{size} OFFSET #{offset}
+    </select>
+
+    <select id="countByState" resultType="java.util.LinkedHashMap" useCache="false" flushCache="true">
+        SELECT state,COUNT(*) AS n FROM at_job WHERE project_id=#{projectId} GROUP BY state
+    </select>
+
+    <update id="cancelJob">
+        UPDATE at_job SET state=CASE WHEN state='QUEUED' THEN 'CANCELLED' ELSE 'CANCEL_REQUESTED' END WHERE id=#{id} AND project_id=#{projectId} AND state IN ('QUEUED','RUNNING')
+    </update>
+
+    <select id="countDependents" resultType="long" useCache="false" flushCache="true">
+        SELECT COUNT(*) FROM at_job_dependency WHERE source_job_id=#{sourceId}
+    </select>
+
+    <delete id="deleteJob">
+        DELETE FROM at_job WHERE id=#{id} AND project_id=#{projectId}
+    </delete>
+
+    <insert id="touchWorker">
+        INSERT INTO at_worker_status(id,last_seen) VALUES('compute',CURRENT_TIMESTAMP(3)) ON DUPLICATE KEY UPDATE last_seen=CURRENT_TIMESTAMP(3)
+    </insert>
+
+    <insert id="touchRadioWorker">
+        INSERT INTO at_worker_status(id,last_seen) VALUES('compute-radio',CURRENT_TIMESTAMP(3)) ON DUPLICATE KEY UPDATE last_seen=CURRENT_TIMESTAMP(3)
+    </insert>
+
+    <select id="lockNextJob" resultType="java.util.LinkedHashMap" useCache="false" flushCache="true">
+        SELECT * FROM at_job WHERE state='QUEUED' <if test="!radioAllowed">AND kind&lt;&gt;'RADIO_MAP'</if> ORDER BY created_at,id LIMIT 1 FOR UPDATE SKIP LOCKED
+    </select>
+
+    <update id="startJob">
+        UPDATE at_job SET state='RUNNING',progress=0,error_message=NULL,attempts=attempts+1,lease_token=#{token},lease_until=DATE_ADD(CURRENT_TIMESTAMP(3),INTERVAL 30 SECOND) WHERE id=#{id}
+    </update>
+
+    <update id="cancelExpired">
+        UPDATE at_job SET state='CANCELLED',lease_token=NULL,lease_until=NULL WHERE state='CANCEL_REQUESTED' AND lease_until&lt;CURRENT_TIMESTAMP(3)
+    </update>
+
+    <update id="retryExpired">
+        UPDATE at_job SET state=CASE WHEN attempts>=3 THEN 'FAILED' ELSE 'QUEUED' END,progress=0,error_message='Worker lease expired',lease_token=NULL,lease_until=NULL WHERE state='RUNNING' AND lease_until&lt;CURRENT_TIMESTAMP(3)
+    </update>
+
+    <update id="failQueued">
+        UPDATE at_job SET state='FAILED',error_message='Task waited in queue for more than 15 minutes' WHERE state='QUEUED' AND created_at&lt;DATE_SUB(CURRENT_TIMESTAMP(3),INTERVAL 15 MINUTE)
+    </update>
+
+    <select id="countOnlineWorkers" resultType="long" useCache="false" flushCache="true">
+        SELECT COUNT(*) FROM at_worker_status WHERE id='compute' AND last_seen>=DATE_SUB(CURRENT_TIMESTAMP(3),INTERVAL 30 SECOND)
+    </select>
+
+    <select id="countOnlineRadioWorkers" resultType="long" useCache="false" flushCache="true">
+        SELECT COUNT(*) FROM at_worker_status WHERE id='compute-radio' AND last_seen>=DATE_SUB(CURRENT_TIMESTAMP(3),INTERVAL 30 SECOND)
+    </select>
+
+    <select id="countActiveJobs" resultType="long" useCache="false" flushCache="true">
+        SELECT COUNT(*) FROM at_job WHERE state IN ('QUEUED','RUNNING','CANCEL_REQUESTED')
+    </select>
+
+    <update id="heartbeatWorker">
+        UPDATE at_worker_status SET last_seen=CURRENT_TIMESTAMP(3) WHERE id='compute'
+    </update>
+
+    <update id="heartbeatJob">
+        UPDATE at_job SET progress=GREATEST(progress,#{progress}),lease_until=DATE_ADD(CURRENT_TIMESTAMP(3),INTERVAL 30 SECOND) WHERE id=#{id}
+    </update>
+
+    <update id="completeJob">
+        UPDATE at_job SET state=#{state},progress=#{progress},result=#{result},error_message=#{error},lease_token=NULL,lease_until=NULL WHERE id=#{id}
+    </update>
+
+    <select id="lockLease" resultType="java.util.LinkedHashMap" useCache="false" flushCache="true">
+        SELECT * FROM at_job WHERE id=#{id} AND lease_token=#{token} AND state IN ('RUNNING','CANCEL_REQUESTED') AND lease_until>=CURRENT_TIMESTAMP(3) FOR UPDATE
+    </select>
+
+    <select id="selectRevisionAsset" resultType="java.util.LinkedHashMap" useCache="false" flushCache="true">
+        SELECT a.content FROM at_revision_asset ra JOIN at_asset a ON a.id=ra.asset_id WHERE ra.scene_id=#{sceneId} AND ra.version=#{version}
+    </select>
+
+    <select id="selectRadioDependency" resultType="java.util.LinkedHashMap" useCache="false" flushCache="true">
+        SELECT s.id,s.options,s.result FROM at_job_dependency d JOIN at_job s ON s.id=d.source_job_id WHERE d.job_id=#{id}
+    </select>
+</mapper>

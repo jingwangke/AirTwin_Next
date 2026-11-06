@@ -1,6 +1,8 @@
 package com.ruoyi.common.utils;
 
 import java.util.Collection;
+import java.nio.charset.StandardCharsets;
+import com.ruoyi.common.constant.UserConstants;
 import java.util.List;
 import java.util.stream.Collectors;
 import org.springframework.security.core.Authentication;
@@ -97,6 +99,10 @@ public class SecurityUtils
      */
     public static String encryptPassword(String password)
     {
+        if (!isValidPasswordLength(password))
+        {
+            throw new ServiceException("密码至少12个字符，且UTF-8编码不超过72字节");
+        }
         BCryptPasswordEncoder passwordEncoder = new BCryptPasswordEncoder();
         return passwordEncoder.encode(password);
     }
@@ -110,8 +116,18 @@ public class SecurityUtils
      */
     public static boolean matchesPassword(String rawPassword, String encodedPassword)
     {
+        if (!isValidPasswordLength(rawPassword))
+        {
+            return false;
+        }
         BCryptPasswordEncoder passwordEncoder = new BCryptPasswordEncoder();
         return passwordEncoder.matches(rawPassword, encodedPassword);
+    }
+
+    public static boolean isValidPasswordLength(String password)
+    {
+        return password != null && password.length() >= UserConstants.PASSWORD_MIN_LENGTH
+                && password.getBytes(StandardCharsets.UTF_8).length <= UserConstants.PASSWORD_MAX_LENGTH;
     }
 
     /**

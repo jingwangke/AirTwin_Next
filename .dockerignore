@@ -1,0 +1,8 @@
+.git
+.env
+.tools
+**/target
+runtime
+backups
+ruoyi-ui
+compute

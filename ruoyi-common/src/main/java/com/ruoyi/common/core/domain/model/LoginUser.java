@@ -34,6 +34,13 @@ public class LoginUser implements UserDetails
      * 用户唯一标识
      */
     private String token;
+    private Long authEpoch;
+
+    public Long getAuthEpoch() { return authEpoch; }
+    public void setAuthEpoch(Long authEpoch) { this.authEpoch=authEpoch; }
+    private String credentialFingerprint;
+    public String getCredentialFingerprint() { return credentialFingerprint; }
+    public void setCredentialFingerprint(String value) { credentialFingerprint=value; }
 
     /**
      * 登录时间

@@ -1,0 +1,22 @@
+CREATE TABLE at_job (
+    id CHAR(36) NOT NULL PRIMARY KEY,
+    project_id CHAR(36) NOT NULL,
+    scene_id CHAR(36) NOT NULL,
+    scene_version INT NOT NULL,
+    created_by BIGINT NOT NULL,
+    kind VARCHAR(32) NOT NULL,
+    state VARCHAR(24) NOT NULL,
+    progress INT NOT NULL DEFAULT 0,
+    options JSON NOT NULL,
+    result JSON NULL,
+    error_message VARCHAR(1000) NULL,
+    attempts INT NOT NULL DEFAULT 0,
+    lease_token CHAR(36) NULL,
+    lease_until TIMESTAMP(3) NULL,
+    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    updated_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
+    INDEX idx_job_queue (state,created_at,id),
+    INDEX idx_job_project (project_id,created_at,id),
+    CONSTRAINT fk_job_project FOREIGN KEY (project_id) REFERENCES at_project(id) ON DELETE RESTRICT,
+    CONSTRAINT fk_job_revision FOREIGN KEY (scene_id,scene_version) REFERENCES at_scene_revision(scene_id,version) ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

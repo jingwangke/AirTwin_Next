@@ -1,0 +1,82 @@
+name: airtwin-next
+services:
+  mysql:
+    image: mysql:8.4
+    environment:
+      MYSQL_DATABASE: airtwin
+      MYSQL_USER: airtwin
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?Run scripts/init-env.ps1 first}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Run scripts/init-env.ps1 first}
+    volumes:
+      - mysql-data:/var/lib/mysql
+      - ./sql/ry_20260417.sql:/docker-entrypoint-initdb.d/01-system.sql:ro
+      - ./sql/quartz.sql:/docker-entrypoint-initdb.d/02-quartz.sql:ro
+      - ./deploy/03-airtwin.sql:/docker-entrypoint-initdb.d/03-airtwin.sql:ro
+    healthcheck:
+      test: [CMD-SHELL, 'MYSQL_PWD="$$MYSQL_PASSWORD" mysql -h 127.0.0.1 -u airtwin -D airtwin -e "SELECT 1" >/dev/null 2>&1']
+      interval: 5s
+      timeout: 5s
+      retries: 30
+    restart: unless-stopped
+  redis:
+    image: redis:7.4-alpine
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?Run scripts/init-env.ps1 first}
+    command: [sh, -c, 'exec redis-server --appendonly yes --requirepass "$$REDIS_PASSWORD"']
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: [CMD-SHELL, 'REDISCLI_AUTH="$$REDIS_PASSWORD" redis-cli ping | grep -q PONG']
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+  api:
+    build: .
+    ports:
+      - "127.0.0.1:${API_PORT:-18080}:8080"
+    environment:
+      MYSQL_URL: jdbc:mysql://mysql:3306/airtwin?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai
+      MYSQL_USER: airtwin
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD}
+      REDIS_HOST: redis
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+      TOKEN_SECRET: ${TOKEN_SECRET:?Run scripts/init-env.ps1 first}
+      WORKER_SECRET: ${WORKER_SECRET:?Run scripts/init-worker-secret.ps1 first}
+      BOOTSTRAP_ADMIN_PASSWORD: ${BOOTSTRAP_ADMIN_PASSWORD:?Run scripts/init-env.ps1 first}
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-http://localhost:5173}
+      ASSET_MAX_PROJECT_FILES: ${ASSET_MAX_PROJECT_FILES:-100}
+      ASSET_MAX_PROJECT_BYTES: ${ASSET_MAX_PROJECT_BYTES:-100000000}
+    volumes:
+      - artifacts:/app/runtime/uploads
+      - logs:/app/runtime/logs
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+  worker:
+    build: ./compute
+    environment:
+      API_URL: http://api:8080
+      WORKER_SECRET: ${WORKER_SECRET:?Run scripts/init-worker-secret.ps1 first}
+      OPENBLAS_NUM_THREADS: "1"
+      OMP_NUM_THREADS: "1"
+    depends_on:
+      api:
+        condition: service_started
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp:size=128m,mode=1777
+    mem_limit: 1536m
+    cpus: 2
+    pids_limit: 64
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+volumes:
+  mysql-data:
+  redis-data:
+  artifacts:
+  logs:

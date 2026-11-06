@@ -1,0 +1,34 @@
+package com.ruoyi.web.airtwin;
+
+import java.util.Map;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RestController;
+import com.ruoyi.common.core.domain.AjaxResult;
+
+/** Authenticated capability endpoint; unimplemented computation is explicitly reported. */
+@RestController
+public class PlatformController
+{
+    private final JobService jobs;
+    public PlatformController(JobService jobs) { this.jobs=jobs; }
+    @GetMapping("/airtwin/capabilities")
+    public AjaxResult capabilities()
+    {
+        var capabilities=new java.util.LinkedHashMap<String,Object>();
+        for(String name:java.util.List.of("login","projects","sceneConfiguration","baseStationConfiguration","sceneRevisions","fileAssets","excelImportPreview","buildingImport","computeTasks","singleUavConstantAltitudePlanning")) capabilities.put(name,true);
+        capabilities.put("platform","AirTwin"); capabilities.put("phase","static-radio-fleet");
+        var status=jobs.status();
+        capabilities.put("publicRegistration",false); capabilities.put("radioMap",jobs.radioEnabled() && Boolean.TRUE.equals(status.get("radioWorkerOnline"))); capabilities.put("trajectoryPlanning",false);
+        capabilities.put("radioMapEnabled",jobs.radioEnabled());
+        capabilities.put("staticRadioMultiUavPlanning",true);
+        capabilities.put("orderedWaypointPlanning",true);
+        capabilities.put("fixedSectorActivityPlanning",true);
+        capabilities.put("scheduledSectorActivityPlanning",true);
+        capabilities.put("boundedWaypointAssignment",true);
+        capabilities.put("fleetTaskTimeWindows",true);
+        capabilities.put("dynamicLoadAwarePlanning",false);
+        capabilities.put("radioWorkerOnline",status.get("radioWorkerOnline"));
+        capabilities.put("workerOnline",status.get("workerOnline"));
+        return AjaxResult.success(capabilities);
+    }
+}

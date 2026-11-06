@@ -1,0 +1,7 @@
+{
+  "maxCells": 100000,
+  "maxSectorValues": 1000000,
+  "warnCells": 20000,
+  "warnSectorValues": 100000,
+  "maxResultBytes": 32000000
+}

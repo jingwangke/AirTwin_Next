@@ -109,10 +109,8 @@ public class SysProfileController extends BaseController
         newPassword = SecurityUtils.encryptPassword(newPassword);
         if (userService.resetUserPwd(userId, newPassword) > 0)
         {
-            // 更新缓存用户密码&密码最后更新时间
-            loginUser.getUser().setPwdUpdateDate(DateUtils.getNowDate());
-            loginUser.getUser().setPassword(newPassword);
-            tokenService.setLoginUser(loginUser);
+            // Password change revokes every session, including this one. Require fresh login.
+            tokenService.delLoginUser(loginUser.getToken());
             return success();
         }
         return error("修改密码异常，请联系管理员");

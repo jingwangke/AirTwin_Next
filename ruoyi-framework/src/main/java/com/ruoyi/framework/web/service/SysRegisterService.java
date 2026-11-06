@@ -68,7 +68,7 @@ public class SysRegisterService
         else if (password.length() < UserConstants.PASSWORD_MIN_LENGTH
                 || password.length() > UserConstants.PASSWORD_MAX_LENGTH)
         {
-            msg = "密码长度必须在5到20个字符之间";
+            msg = "密码至少12个字符，且UTF-8编码不超过72字节";
         }
         else if (!userService.checkUserNameUnique(sysUser))
         {

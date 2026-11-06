@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ruoyi.web.airtwin.mapper.AirTwinAssetMapper">
+    <select id="selectUsage" resultType="java.util.LinkedHashMap" useCache="false" flushCache="true">
+        SELECT COUNT(*) AS files,COALESCE(SUM(byte_size),0) AS bytes FROM at_asset WHERE project_id=#{projectId}
+    </select>
+
+    <select id="selectOwnedProject" resultType="java.util.LinkedHashMap" useCache="false" flushCache="true">
+        SELECT id FROM at_project WHERE id=#{projectId} AND owner_id=#{owner} <if test="lock">FOR UPDATE</if>
+    </select>
+
+    <insert id="insertAsset">
+        INSERT INTO at_asset(id,project_id,filename,kind,media_type,byte_size,sha256,content) VALUES(#{id},#{projectId},#{filename},#{kind},#{mediaType},#{byteSize},#{hash},#{content})
+    </insert>
+
+    <select id="selectAsset" resultType="java.util.LinkedHashMap" useCache="false" flushCache="true">
+        SELECT id,project_id,filename,kind,media_type,byte_size,sha256,created_at <if test="content">,content</if> FROM at_asset WHERE id=#{id} AND project_id=#{projectId}
+    </select>
+
+    <select id="selectAssets" resultType="java.util.LinkedHashMap" useCache="false" flushCache="true">
+        SELECT id,project_id,filename,kind,media_type,byte_size,sha256,created_at FROM at_asset WHERE project_id=#{projectId} ORDER BY created_at DESC,id DESC LIMIT #{size} OFFSET #{offset}
+    </select>
+
+    <select id="countAssets" resultType="long" useCache="false" flushCache="true">
+        SELECT COUNT(*) FROM at_asset WHERE project_id=#{projectId}
+    </select>
+
+    <delete id="deleteAsset">
+        DELETE FROM at_asset WHERE id=#{id} AND project_id=#{projectId}
+    </delete>
+</mapper>

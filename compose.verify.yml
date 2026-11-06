@@ -1,0 +1,7 @@
+# Test-only overlay: reuse built images under an isolated Compose project.
+# scripts/test-fresh-install.ps1 chooses a unique project and temporary port.
+services:
+  api:
+    image: airtwin-next-api:latest
+  worker:
+    image: airtwin-next-worker:latest

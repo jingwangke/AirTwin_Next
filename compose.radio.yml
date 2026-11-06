@@ -1,0 +1,19 @@
+# Optional CPU radio deployment. Build the default worker base image first.
+# docker compose build worker
+# docker compose -f compose.yml -f compose.radio.yml up -d --build
+services:
+  api:
+    environment:
+      AIRTWIN_RADIO_ENABLED: "true"
+  worker:
+    image: airtwin-next-radio:dev
+    build:
+      context: ./compute
+      dockerfile: Dockerfile.radio
+    command: [python, worker.py]
+    environment:
+      AIRTWIN_RADIO_ENABLED: "true"
+    mem_limit: 4g
+    pids_limit: 128
+    tmpfs:
+      - /tmp:size=256m,mode=1777

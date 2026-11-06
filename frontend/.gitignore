@@ -1,0 +1,8 @@
+node_modules
+dist
+.vite
+edge-profile*
+edge-debug
+airtwin-app.png
+*.tsbuildinfo
+*.local

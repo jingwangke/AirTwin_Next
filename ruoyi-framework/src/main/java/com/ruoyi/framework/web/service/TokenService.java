@@ -54,6 +54,27 @@ public class TokenService
 
     @Autowired
     private RedisCache redisCache;
+    @Autowired
+    private com.ruoyi.system.service.ISysUserService userService;
+    @Autowired
+    private SysPermissionService permissionService;
+
+    private long authEpoch(Long userId)
+    {
+        Object value=redisCache.getCacheObject("airtwin:auth_epoch:"+userId);
+        return value==null?0:((Number)value).longValue();
+    }
+
+    public void revokeUserSessions(Long userId)
+    {
+        redisCache.redisTemplate.opsForValue().increment("airtwin:auth_epoch:"+userId);
+    }
+
+    private String credentialFingerprint(String encodedPassword)
+    {
+        try { return java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(encodedPassword.getBytes(java.nio.charset.StandardCharsets.UTF_8))); }
+        catch(java.security.NoSuchAlgorithmException ex) { throw new IllegalStateException(ex); }
+    }
 
     /**
      * 获取用户身份信息
@@ -73,6 +94,18 @@ public class TokenService
                 String uuid = (String) claims.get(Constants.LOGIN_USER_KEY);
                 String userKey = getTokenKey(uuid);
                 LoginUser user = redisCache.getCacheObject(userKey);
+                if(user!=null)
+                {
+                    if(user.getAuthEpoch()==null || user.getAuthEpoch()!=authEpoch(user.getUserId()))
+                    { redisCache.deleteObject(userKey); return null; }
+                    var current=userService.selectUserById(user.getUserId());
+                    if(current==null || !"0".equals(current.getStatus()) || !"0".equals(current.getDelFlag())
+                            || !java.util.Objects.equals(user.getCredentialFingerprint(),credentialFingerprint(current.getPassword())))
+                    { redisCache.deleteObject(userKey); return null; }
+                    // Refresh authority from the database, so role/department changes cannot keep stale permissions.
+                    user.setPermissions(permissionService.getMenuPermission(current));
+                    user.setUser(current); user.setDeptId(current.getDeptId());
+                }
                 return user;
             }
             catch (Exception e)
@@ -114,6 +147,8 @@ public class TokenService
      */
     public String createToken(LoginUser loginUser)
     {
+        loginUser.setAuthEpoch(authEpoch(loginUser.getUserId()));
+        loginUser.setCredentialFingerprint(credentialFingerprint(loginUser.getUser().getPassword()));
         String token = IdUtils.fastUUID();
         loginUser.setToken(token);
         setUserAgent(loginUser);
