@@ -1,0 +1,113 @@
+﻿# AirTwin CI —— 四道闸门，按"失败时最快给出信号"排序。
+#
+# 设计意图：本项目此前的所有严重缺陷，都落在"没有任何自动化检查覆盖"的位置上
+# （compute/worker.py 的入口语法、前端迁移残留、未入库的静止资源）。
+# 这个工作流的目标不是覆盖率，而是让"还能不能跑"这个问题永远有人自动回答。
+
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # ① 最快的一道门：4 秒内完成，只做语法编译。
+  #    worker.py 曾因一行 JS 风格注释导致容器启动即崩，此步可挡住同类问题。
+  python-syntax:
+    name: Python 语法闸门
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: 编译 compute/ 下全部 .py
+        run: python -m compileall -q compute
+
+  # ② Java：编译 + 不依赖数据库的 MyBatis 契约检查。
+  #    与 scripts/test-mybatis.ps1 等价，只是把 docker 换成 setup-java。
+  java:
+    name: Java 编译 + MyBatis 契约
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      # -DskipTests 仍会编译测试源码，因此后面的 test-classes 可用。
+      - name: mvn package
+        run: mvn -B -ntp -DskipTests package
+      - name: MapperContractCheck（无需数据库）
+        working-directory: ruoyi-admin/target
+        run: |
+          mkdir -p check && cd check
+          jar xf ../ruoyi-admin.jar
+          java -cp "../test-classes:BOOT-INF/classes:BOOT-INF/lib/*" com.ruoyi.web.airtwin.MapperContractCheck
+
+  # ③ Python 单元测试：只跑轻量引擎，不含原生 Sionna 无线用例。
+  #    test_radio_integration / test_radio_dependencies 需要 sionna-rt + mitsuba(LLVM)，
+  #    单独在 compose.radio 镜像里跑，不放进默认流水线。
+  python-tests:
+    name: Python 单元测试（轻量引擎）
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: compute/requirements.txt
+      - name: 安装依赖
+        run: pip install -r compute/requirements.txt
+      - name: unittest
+        working-directory: compute
+        run: |
+          python -m unittest -v \
+            test_engine \
+            test_fleet \
+            test_fleet_assignment \
+            test_fleet_windows \
+            test_process_runner \
+            test_radio_activity \
+            test_radio_adapter \
+            test_radio_scene \
+            test_radio_schedule \
+            test_child_capacity \
+            test_inspection_import
+
+  # ④ 前端：类型检查 + 生产构建。
+  #    仓库同时存在 package-lock.json 与 pnpm-lock.yaml；这里以 npm 为准，
+  #    npm ci 失败时退回 npm install，避免锁文件漂移直接让流水线变红。
+  frontend:
+    name: 前端类型检查 + 构建
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: 安装依赖
+        run: npm ci --no-audit --no-fund || npm install --no-audit --no-fund
+      - name: 构建（tsc -b && vite build）
+        run: npm run build
+      # 三维无人机模型曾被 .gitignore 之外的疏漏留在工作区，克隆后即丢失。
+      # 这条断言把"资源必须入库"变成流水线的一部分。
+      - name: 静态资源必须已入库
+        working-directory: .
+        run: git ls-files --error-unmatch frontend/public/models/uav/drone.glb

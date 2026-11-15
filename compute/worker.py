@@ -28,7 +28,7 @@ def api(path,body=None,lease=None,binary=False):
     return result.get("data",{})
 
 def run(job):
-    //取任务ID和租约
+    # 取任务ID和租约
     job_id,lease=job["id"],job["leaseToken"]
     state,result,error="FAILED",None,"Compute process failed"
     with tempfile.TemporaryDirectory(prefix="airtwin-job-") as work:
