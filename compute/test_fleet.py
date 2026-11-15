@@ -81,6 +81,24 @@ class RadioGridTests(unittest.TestCase):
         self.assertEqual(radio.value((10,10,21)),-10)
         self.assertIsNone(radio.value((10,10,41)))
 
+    def test_display_estimates_do_not_clear_a_radio_barrier(self):
+        job,source=fixture();source['result']['radioLayerSchemaVersion']=4
+        for layer in source['result']['layers']:
+            layer['sampleSource']=[3 if x==55 else 2 if x==65 else 1 for x,_,_ in layer['cellCenters']]
+        radio=RadioGrid(source,job['snapshot'],'radio')
+        self.assertEqual(radio.value((45,45,20)),10)
+        self.assertIsNone(radio.value((55,45,20)))
+        self.assertIsNone(radio.value((65,45,20)))
+        self.assertIsNone(radio.edge_minimum((10,50,20),(90,50,20)))
+
+    def test_native_indoor_values_are_visible_in_results_but_not_for_flight(self):
+        job,source=fixture();source['result']['radioLayerSchemaVersion']=5
+        for layer in source['result']['layers']:
+            layer['sampleSource']=[4 if x==55 else 1 for x,_,_ in layer['cellCenters']]
+        radio=RadioGrid(source,job['snapshot'],'radio')
+        self.assertEqual(radio.value((45,45,20)),10)
+        self.assertIsNone(radio.value((55,45,20)))
+
     def test_missing_grid_cell_rejected(self):
         job,source=fixture();layer=source["result"]["layers"][0]
         layer["cellCenters"].pop();layer["sinrDb"].pop()

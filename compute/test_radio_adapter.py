@@ -2,7 +2,7 @@ import copy
 import unittest
 from unittest.mock import patch
 import numpy as np
-from radio_adapter import configuration, mechanical_target
+from radio_adapter import additional_layers, configuration, mechanical_target, MAX_PRIMARY_RAYS
 from radio_antenna import array_config_for_mode, electrical_tilt_weights
 
 
@@ -14,6 +14,20 @@ def radio_document():
 
 
 class RadioAdapterTests(unittest.TestCase):
+    def test_interference_excludes_serving_sector_and_preserves_unknown(self):
+        rss = np.array([[[1e-9, 0, 0, 1e-8]], [[2e-10, 5e-13, 0, 1e-25]], [[1e-10, 0, 0, 0]]])
+        assoc = rss.argmax(axis=0)
+        result = additional_layers(rss, assoc, rss.max(axis=0), np.array([[10, 10, 0, 1]]), np.array([[True, True, False, True]]))
+        np.testing.assert_allclose([result["interferencePowerW"][i] for i in (0, 1, 3)], [3e-10, 0, 1e-25], atol=0)
+        self.assertIsNone(result["interferencePowerW"][2])
+        self.assertEqual(result["communicationRisk"], [0, 1, None, 1])
+
+    def test_risk_uses_either_threshold_and_bad_power_is_unknown(self):
+        rss = np.array([[[1e-15, 1e-8, 1e-8]], [[0, 0, np.nan]]])
+        result = additional_layers(rss, np.zeros((1,3), dtype=int), rss[0], np.array([[10,.1,10]]), np.ones((1,3), dtype=bool))
+        self.assertEqual(result["communicationRisk"], [2, 2, None])
+        self.assertEqual(result["interferencePowerW"], [0, 0, None])
+
     @patch.dict('radio_limits.LIMITS', {"maxSectorValues": 100000})
     def test_sector_power_opt_in_and_budget(self):
         doc=radio_document()
@@ -30,6 +44,17 @@ class RadioAdapterTests(unittest.TestCase):
         sectors,heights,grid,settings = configuration(radio_document(),{"heightsM":[1.5,80]})
         self.assertEqual(sectors[0]["electricalTiltDeg"],0)
         self.assertEqual(heights,[1.5,80])
+
+    def test_native_default_budget_scales_by_sector_and_height(self):
+        doc=radio_document()
+        self.assertEqual(configuration(doc,{'heightsM':[1]})[3]['samplesPerTx'],1_000_000)
+        doc['baseStations'][0]['sectors']*=21
+        options={'heightsM':[1.5,60,120]}
+        settings=configuration(doc,options)[3]
+        self.assertEqual(settings['samplesPerTx'],MAX_PRIMARY_RAYS//63)
+        self.assertEqual(settings['maxDepth'],3)
+        with self.assertRaisesRegex(ValueError,'samplesPerTx'):
+            configuration(doc,{**options,'samplesPerTx':1_000_000})
 
     def test_options_bounded(self):
         for options in ({}, {"heightsM":[1,1]}, {"heightsM":[201]}, {"heightsM":[1],"samplesPerTx":1e9},

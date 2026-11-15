@@ -5,10 +5,11 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.security.access.prepost.PreAuthorize;
 import com.ruoyi.common.core.domain.AjaxResult;
 import com.ruoyi.common.utils.SecurityUtils;
 
-/** Personal project metadata only: no simulation or shared-project permissions yet. */
+/** Personal projects; destructive operations also require the matching RuoYi grant. */
 @RestController//RESTful风格的控制器，本质上相当于@Controller(负责处理web请求)
                 // +@ResponseBody（返回值直接作为HTTP响应体返回，而不是跳转HTML页面）
 @RequestMapping("/airtwin/projects")//设置请求映射路径
@@ -59,6 +60,7 @@ public class ProjectController
         return AjaxResult.success(store.get(owner, id));
     }
 
+    @PreAuthorize("@ss.hasPermi('airtwin:project:delete')")
     @GetMapping("/{id}/deletion-summary")
     public AjaxResult deletionSummary(@PathVariable String id)
     { return AjaxResult.success(store.deletionSummary(SecurityUtils.getUserId(),id)); }
@@ -66,6 +68,7 @@ public class ProjectController
     public record DeleteInput(String confirmation) {}
 
     @com.ruoyi.common.annotation.Log(title="AirTwin 项目删除", businessType=com.ruoyi.common.enums.BusinessType.DELETE)
+    @PreAuthorize("@ss.hasPermi('airtwin:project:delete')")
     @DeleteMapping("/{id}")
     public AjaxResult delete(@PathVariable String id, @RequestBody(required=false) DeleteInput input)
     {

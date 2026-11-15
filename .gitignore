@@ -45,6 +45,7 @@ nbdist/
 runtime/
 backups/
 .tools/
+/frontend/public/models/guangzhou-context/
 
 !*/build/*.java
 !*/build/*.html

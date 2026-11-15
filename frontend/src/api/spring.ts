@@ -2,7 +2,7 @@
 export interface Page<T> { rows: T[]; total: number }
 export interface Project { id: string; name: string }
 export interface Scene { id: string; name: string; current_version: number }
-export interface Job { id: string; kind: string; state: string; progress: number; scene_id?:string; scene_version?:number; error_message?: string; result?: unknown }
+export interface Job { id: string; kind: string; state: string; progress: number; scene_id?:string; scene_version?:number; record_id?:string; run_number?:number; error_message?: string; result?: unknown; stage?: string; stageProgress?: number; radioJobId?: string; created_at?:string; updated_at?:string }
 export interface Captcha { uuid: string; img: string; captchaEnabled: boolean }
 export class ServiceError extends Error { constructor(message: string, public code: number) { super(message) } }
 let token = '' // Memory only: no tokens in URLs, persistent storage or console logs.
@@ -88,6 +88,21 @@ export async function springAsset(path:string, signal?:AbortSignal):Promise<Arra
     if(data.byteLength>5000000)throw new Error('建筑文件超过 5 MB 显示限制')
     return data
   } finally {clearTimeout(timeout);signal?.removeEventListener('abort',abort)}
+}
+const jobExportTypes={xlsx:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',csv:'text/csv',json:'application/json'} as const
+export type JobExportFormat=keyof typeof jobExportTypes
+export async function springJobExport(project:string, id:string, format:JobExportFormat, sheets:readonly string[], signal:AbortSignal):Promise<Blob> {
+  const type=jobExportTypes[format]
+  const query=new URLSearchParams({format})
+  if(format==='xlsx')query.set('sheets',sheets.join(','))
+  const path=`${pid(project)}/jobs/${encodeURIComponent(id)}/export?${query}`
+  const response=await fetch(`/spring${path}`,{signal,headers:{Accept:format==='json'?type:`${type}, application/json`,...(token?{Authorization:`Bearer ${token}`}:{})}})
+  const content=response.headers.get('content-type')??''
+  // The JSON format and a RuoYi permission-error envelope may both be HTTP 200/application/json.
+  if(response.ok&&content.includes(type)&&/^attachment(?:;|$)/i.test(response.headers.get('content-disposition')??''))return response.blob()
+  const data=content.includes('application/json')?await response.json().catch(()=>null):null
+  if(response.status===401||data?.code===401)clearSession()
+  throw new ServiceError(data?.msg??`导出失败（HTTP ${response.status}）`,data?.code??response.status)
 }
 export const pid = (id: string) => `/airtwin/projects/${encodeURIComponent(id)}`
 export const active = (state: string) => ['QUEUED','RUNNING','CANCEL_REQUESTED'].includes(state)

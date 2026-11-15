@@ -51,6 +51,10 @@ function Test-SceneWorkflow([string]$ProjectId, [string]$OwnerToken, [string]$Ot
         $result = Api $path 'PUT' @{expectedVersion=1;document=$invalid} $OwnerToken
         Check ($result.code -eq 400) 'station outside scene rejected'
         $invalid = Copy-Document
+        $invalid.baseStations[0].yM = 2600.01
+        $result = Api $path 'PUT' @{expectedVersion=1;document=$invalid} $OwnerToken
+        Check ($result.code -eq 400) 'station northing outside scene rejected'
+        $invalid = Copy-Document
         $invalid.baseStations += $invalid.baseStations[0]
         $result = Api $path 'PUT' @{expectedVersion=1;document=$invalid} $OwnerToken
         Check ($result.code -eq 400) 'duplicate station identifiers rejected'
@@ -85,12 +89,18 @@ function Test-SceneWorkflow([string]$ProjectId, [string]$OwnerToken, [string]$Ot
         $document.baseStations[0].sectors[0].electricalTiltDeg = 12
         $document.baseStations[0].sectors[0].mechanicalTiltDeg = 3
         $document.baseStations[0].sectors[0].azimuthDeg = 240
+        $document.baseStations[0].xM = 0
+        $document.baseStations[0].yM = 350.125
+        $document.baseStations[0].heightM = 45.5
         $saved = Api $path 'PUT' @{expectedVersion=1;document=$document} $OwnerToken
         Check ($saved.code -eq 200 -and $saved.data.version -eq 2) 'tilt change creates version 2'
         Check ($saved.data.document.baseStations[0].sectors[0].electricalTiltDeg -eq 12 -and $saved.data.content_sha256 -ne $hash1) 'tilt value and snapshot hash change'
         Check ($saved.data.document.baseStations[0].sectors[0].mechanicalTiltDeg -eq 3 -and $saved.data.document.baseStations[0].sectors[0].azimuthDeg -eq 240) 'mechanical tilt and azimuth retained independently'
+        Check ($saved.data.document.baseStations[0].heightM -eq 45.5) 'edited station height retained'
+        Check ($saved.data.document.baseStations[0].xM -eq 0 -and $saved.data.document.baseStations[0].yM -eq 350.125) 'edited station X and Y retained'
         $old = Api "$path`?version=1" 'GET' $null $OwnerToken
-        Check ($old.data.document.baseStations[0].sectors[0].electricalTiltDeg -eq 0 -and $old.data.content_sha256 -eq $hash1) 'historical snapshot unchanged'
+        Check ($old.data.document.baseStations[0].sectors[0].electricalTiltDeg -eq 0 -and $old.data.document.baseStations[0].heightM -eq 30 -and $old.data.content_sha256 -eq $hash1) 'historical snapshot unchanged'
+        Check ($old.data.document.baseStations[0].xM -eq 100 -and $old.data.document.baseStations[0].yM -eq 200) 'historical station coordinates unchanged'
         $stale = Api $path 'PUT' @{expectedVersion=1;document=$document} $OwnerToken
         Check ($stale.code -eq 409) 'stale save rejected'
         $staleDelete = Api "$path`?expectedVersion=1" 'DELETE' $null $OwnerToken

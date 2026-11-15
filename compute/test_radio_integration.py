@@ -61,6 +61,21 @@ class RadioIntegrationTests(unittest.TestCase):
             result=solve_radio_map(self.doc,[],{**self.options,"heightsM":[1.5,10]},folder)
         self.assertEqual([layer["heightM"] for layer in result["layers"]],[1.5,10])
         self.assertNotEqual(result["layers"][0]["rssDbm"],result["layers"][1]["rssDbm"])
+        for layer in result["layers"]:
+            self.assertEqual(len(layer["communicationRisk"]),len(layer["cellCenters"]))
+            self.assertEqual(layer["interferencePowerW"],[None if r is None else 0 for r in layer["rssDbm"]])
+
+    def test_sparse_open_scene_recovers_outdoor_samples(self):
+        doc=copy.deepcopy(self.doc)
+        doc["baseStations"][0]["sectors"][0].update(pattern="OMNI",txPorts=1,antennaGainDbi=0)
+        with tempfile.TemporaryDirectory() as folder:
+            result=solve_radio_map(doc,[],{**self.options,"gridResolutionM":5,"samplesPerTx":1000},folder)
+        coverage=result["layers"][0]["samplingCoverage"]
+        self.assertEqual(coverage["refinementSamplesPerTx"],4000)
+        self.assertGreater(coverage["recoveredByRefinement"],0)
+        self.assertEqual(coverage["outdoorValid"]+coverage["outdoorMissing"],400)
+        self.assertGreater(coverage["outdoorMissing"],0)
+        self.assertEqual(coverage["indoorCells"],0)
 
     def test_sector_power_matches_best_rss_and_order(self):
         doc=copy.deepcopy(self.doc)
@@ -77,6 +92,7 @@ class RadioIntegrationTests(unittest.TestCase):
             if value is not None:
                 self.assertAlmostEqual(10*np.log10(power[:,i].max())+30,value)
                 self.assertEqual(int(power[:,i].argmax()),layer["servingSector"][i])
+                self.assertEqual(float(power[1-layer["servingSector"][i],i]),layer["interferencePowerW"][i])
         self.assertNotIn("sectorPowerW",self.baseline["layers"][0])
         recalculated=scenario_sinr(result,layer,[1,1])
         for expected,actual in zip(layer["sinrDb"],recalculated):
@@ -95,14 +111,18 @@ class RadioIntegrationTests(unittest.TestCase):
             self.assertEqual(result["sceneSha256"],"test-hash")
 
     def test_building_blocks_direct_paths(self):
-        building={"heightM":80,"geometry":{"type":"Polygon","coordinates":[[[0,60],[100,60],[100,65],[0,65],[0,60]]]}}
+        building={"heightM":80,"geometry":{"type":"Polygon","coordinates":[[[0,59],[100,59],[100,66],[0,66],[0,59]]]}}
         with tempfile.TemporaryDirectory() as folder:
-            blocked=solve_radio_map(self.doc,[building],self.options,folder)
-        original=self.baseline["layers"][0]
+            blocked=solve_radio_map(self.doc,[building],{**self.options,"heightsM":[1.5,90],"gridResolutionM":10},folder)
         shadow=blocked["layers"][0]
-        north=[i for i,xyz in enumerate(original["cellCenters"]) if xyz[1]>=80 and original["rssDbm"][i] is not None]
+        north=[i for i,xyz in enumerate(shadow["cellCenters"]) if xyz[1]>=80]
         self.assertGreater(len(north),0)
-        self.assertTrue(all(shadow["rssDbm"][i] is None for i in north))
+        self.assertTrue(all(shadow["sampleSource"][i]==5 and shadow["rssDbm"][i] is None for i in north))
+        self.assertEqual(shadow["samplingCoverage"]["indoorCells"],10)
+        self.assertEqual(blocked["layers"][1]["samplingCoverage"]["indoorCells"],0)
+        for layer in blocked["layers"]:
+            for source,rss,sinr,interference,risk in zip(*(layer[k] for k in ('sampleSource','rssDbm','sinrDb','interferencePowerW','communicationRisk'))):
+                self.assertEqual([v is None for v in (rss,sinr,interference,risk)],[source in (5,6)]*4)
 
     def test_isotropic_free_space_matches_friis(self):
         doc=copy.deepcopy(self.doc)

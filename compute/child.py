@@ -24,6 +24,7 @@ try:
     if len(encoded)>LIMITS['maxResultBytes']:
         raise ValueError(f"Result exceeds {LIMITS['maxResultBytes']} bytes; reduce scene complexity")
     (folder/"result.json").write_bytes(encoded)
+
     print(json.dumps({"done":True}),flush=True)
 except Exception as exc:
     print(json.dumps({"error":str(exc)[:900]}),flush=True)

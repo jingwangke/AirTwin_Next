@@ -4,6 +4,8 @@ import java.util.Map;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
 import com.ruoyi.common.core.domain.AjaxResult;
+import com.ruoyi.common.constant.Constants;
+import com.ruoyi.common.utils.SecurityUtils;
 
 /** Authenticated capability endpoint; unimplemented computation is explicitly reported. */
 @RestController
@@ -11,6 +13,14 @@ public class PlatformController
 {
     private final JobService jobs;
     public PlatformController(JobService jobs) { this.jobs=jobs; }
+
+    @GetMapping("/airtwin/permissions")
+    public AjaxResult permissions()
+    {
+        var current=SecurityUtils.getLoginUser().getPermissions();
+        return AjaxResult.success(current.stream().filter(p->p.startsWith("airtwin:") || Constants.ALL_PERMISSION.equals(p)).sorted().toList());
+    }
+
     @GetMapping("/airtwin/capabilities")
     public AjaxResult capabilities()
     {

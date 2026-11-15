@@ -1,0 +1,20 @@
+{
+  "coordinateSystem": "LOCAL_ENU",
+  "inspectionPoints": [
+    { "id": "P1", "position": [887.5, 337.5, 100], "dwellSeconds": 5 },
+    { "id": "P2", "position": [1237.5, 312.5, 100], "dwellSeconds": 5 },
+    { "id": "P3", "position": [1487.5, 437.5, 100], "dwellSeconds": 8 },
+    { "id": "P4", "position": [562.5, 812.5, 100], "dwellSeconds": 5 },
+    { "id": "P5", "position": [787.5, 987.5, 100], "dwellSeconds": 5 },
+    { "id": "P6", "position": [1362.5, 812.5, 100], "dwellSeconds": 8 },
+    { "id": "P7", "position": [562.5, 1337.5, 100], "dwellSeconds": 5 },
+    { "id": "P8", "position": [987.5, 1162.5, 100], "dwellSeconds": 5 },
+    { "id": "P9", "position": [1287.5, 1187.5, 100], "dwellSeconds": 8 },
+    { "id": "P10", "position": [812.5, 1712.5, 100], "dwellSeconds": 5 },
+    { "id": "P11", "position": [912.5, 2012.5, 100], "dwellSeconds": 5 },
+    { "id": "P12", "position": [737.5, 2137.5, 100], "dwellSeconds": 8 },
+    { "id": "P13", "position": [512.5, 2212.5, 100], "dwellSeconds": 5 },
+    { "id": "P14", "position": [587.5, 2462.5, 100], "dwellSeconds": 8 },
+    { "id": "P15", "position": [862.5, 2387.5, 100], "dwellSeconds": 8 }
+  ]
+}

@@ -54,10 +54,20 @@ public final class MapperContractCheck
         require(sql("Job.lockLease",Map.of()).contains("lease_until>=CURRENT_TIMESTAMP(3) FOR UPDATE"), "Lease validation");
         require(!sql("Job.selectJob",Map.of("result",false)).contains(",result"), "Metadata must omit result payload");
         require(sql("Job.selectJob",Map.of("result",true)).contains(",result"), "Result payload requested");
+        for(String method:new String[]{"Job.selectJob","Job.selectJobs"}) {
+            String projection=sql(method,Map.of());
+            require(projection.contains("CAST(UNIX_TIMESTAMP(created_at)*1000 AS SIGNED) AS created_epoch_ms")
+                && projection.contains("CAST(UNIX_TIMESTAMP(updated_at)*1000 AS SIGNED) AS updated_epoch_ms"),"Time-zone-independent task projection: "+method);
+        }
+        require(sql("Job.selectJobs",Map.of()).contains("ORDER BY created_at DESC,id DESC"),"Task order still uses stored creation time");
+        var times=new HashMap<String,Object>(Map.of("created_epoch_ms",1794483889058L,"updated_epoch_ms",1794483933602L));
+        JobService.normalizeJobTimes(times);
+        require(times.equals(Map.of("created_at","2026-11-12T11:44:49.058Z","updated_at","2026-11-12T11:45:33.602Z")),"REST/SSE task time is an explicit UTC instant");
         require(!sql("Asset.selectAsset",Map.of("content",false)).contains(",content"), "Metadata must omit binary");
         require(sql("Asset.selectAsset",Map.of("content",true)).contains(",content"), "Binary requested");
         require(!sql("Job.selectJobs",Map.of()).contains("AND kind="), "Optional filters absent");
         for(String method:new String[]{"Job.selectJobs","Job.countJobs"}) {
+            require(sql(method,Map.of()).contains("internal_dependency=FALSE"),"Internal coverage is excluded before pagination");
             String current=sql(method,Map.of("sceneId","scene","sceneVersion",2));
             require(current.contains("AND scene_id=?") && current.contains("AND scene_version=?"),"Scope applies before pagination");
             String history=sql(method,Map.of("sceneId","scene"));
@@ -65,7 +75,18 @@ public final class MapperContractCheck
             require(!sql(method,Map.of()).contains("AND scene_id=?"),"Project scope remains available");
         }
         String filtered=sql("Job.selectJobs",Map.of("kind","RADIO_MAP","state","SUCCEEDED"));
+        require(!sql("Job.findRadioCandidates",Map.of()).contains("internal_dependency=FALSE"),"Internal coverage remains reusable");
+        require(sql("Job.cancelUnusedInternalRadio",Map.of()).contains("j.id IS NULL"),"Do not cancel shared coverage");
         require(filtered.contains("AND kind=?") && filtered.contains("AND state=?"), "Optional filters included");
+        require(sql("Job.insertJob",Map.of()).contains("internal_dependency,record_id,run_number"),"Persist grouping with the job insert");
+        require(sql("Job.selectJobs",Map.of()).contains("record_id,run_number"),"List and SSE include version metadata");
+        for(String method:new String[]{"Job.selectRecordRuns","Job.countRecordDependents","Job.deleteRecordRuns"})
+            require(sql(method,Map.of()).contains("project_id=? AND internal_dependency=FALSE AND (id=? OR record_id=?)"),
+                "Record scope includes only public runs in one project: "+method);
+        require(sql("Job.selectRecordRuns",Map.of()).contains("ORDER BY run_number DESC"),"Stable run numbering");
+        require(sql("Job.deleteJob",Map.of()).contains("WHERE id=? AND project_id=?"),"Version deletion removes one project-scoped run");
+        require(sql("Job.countReplanReferences",Map.of()).contains("project_id=? AND kind='FLEET_PLAN' AND JSON_UNQUOTE(JSON_EXTRACT(options,'$.replanContext.sourceJobId'))=?"),
+            "Keep source versions referenced by replan provenance");
         System.out.println("AirTwin MyBatis contract checks passed: " + checks);
     }
 

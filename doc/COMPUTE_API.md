@@ -8,6 +8,8 @@
 
 > 最新扩展：FLEET_PLAN、输入追溯接口和无线结果依赖保护见 FLEET_API.md。已有阶段说明保留作历史记录。
 
+计算任务列表、详情及 SSE 快照的 `created_at`（提交时间）和 `updated_at`（最后更新时间）均为带 `Z` 的 ISO 8601 UTC 字符串；工作台显示时转换为北京时间。
+
 更新：2026-10-27。所有业务请求需Bearer token；继续检查响应JSON.code。工作机接口使用独立WORKER_SECRET，不能用普通登录令牌替代。
 
 ## 文件与导入
@@ -35,11 +37,16 @@ Excel预览成功后，用原场景PUT接口提交`{expectedVersion,document}`�
 | 方法 | 路径 | 用途 |
 |---|---|---|
 | POST | P/jobs | 提交固定场景版本任务 |
+| POST | P/jobs/{id}/rerun | 用同一类型和同一区域版本重新计算，生成原记录的下一次运行 |
 | GET | P/jobs?page=1&size=20 | 按项目分页查看任务 |
 | GET | P/jobs/{id} | 状态、进度、attempts、错误信息 |
 | GET | P/jobs/{id}/result | 上述元数据加result；未成功时result为空 |
 | POST | P/jobs/{id}/cancel | 排队直接取消，运行中发取消请求；终态不变 |
 | DELETE | P/jobs/{id} | 只允许删除SUCCEEDED/FAILED/CANCELLED任务 |
+| DELETE | P/jobs/{id}/record | 删除整个计算记录（包含所有运行版本），有活动任务或被航线规划引用时返回 409 |
+| DELETE | P/jobs/{id}/version | 仅删除指定的已结束运行版本（权限同删除记录），剩余版本保留；只有一个版本或所选版本被航线规划、重规划引用时返回 409 |
+
+任务列表、详情和 SSE 保留逐次运行的 `id`，并返回 `run_number`；重新计算的运行通过 `record_id` 关联初始运行。前端按该字段归为一张计算记录卡片，打开默认显示最新运行，可在右栏切换历史版本。旧结果仍按各自的运行 ID 查询和导出。旧数据没有关联标记的仍独立显示。重新计算使用原提交结构和提交权限，同一记录不允许并发重算；与所选运行参数等价的提交返回 409。回放中的事件重规划不走此接口。
 
 提交格式：
 

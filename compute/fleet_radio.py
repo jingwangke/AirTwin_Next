@@ -34,6 +34,15 @@ class RadioGrid:
                 raise ValueError("Invalid/duplicate radio altitude")
             if len(centers)!=len(values) or not centers:
                 raise ValueError("Radio coordinates and values have different sizes")
+            sources=layer.get("sampleSource")
+            if sources is not None:
+                allowed=(1,4,5,6) if result.get("radioLayerSchemaVersion")==5 else (0,1,2,3)
+                if not isinstance(sources,list) or len(sources)!=len(values) or any(type(s) is not int or s not in allowed for s in sources):
+                    raise ValueError("Invalid radio sample provenance")
+                # Planning consumes only genuine outdoor RT samples in both schemas.
+                values=[value if source==1 else None for source,value in zip(sources,values)]
+            elif result.get("radioLayerSchemaVersion") in (4,5):
+                raise ValueError("Missing radio sample provenance")
             total+=len(centers)
             if total>LIMITS["maxCells"]: raise ValueError("Source radio map is too large")
             cells={}
@@ -55,6 +64,7 @@ class RadioGrid:
             self.xs,self.ys=xs,ys
             self.layers[height]=cells
         self.heights=sorted(self.layers)
+        self.boundaries=tuple([center+self.step/2 for center in axis[:-1]] for axis in (self.xs,self.ys))
 
     def axis_indices(self,axis,value):
         if value<axis[0]-self.step/2-1e-7 or value>axis[-1]+self.step/2+1e-7:
@@ -83,10 +93,11 @@ class RadioGrid:
     def edge_minimum(self,a,b):
         # Split at every crossed spatial boundary; never skip weak/null cells.
         cuts={0.,1.}
-        for dim,axis in ((0,self.xs),(1,self.ys)):
+        for dim,boundaries in enumerate(self.boundaries):
             if a[dim]!=b[dim]:
-                for center in axis[:-1]:
-                    ratio=(center+self.step/2-a[dim])/(b[dim]-a[dim])
+                lo,hi=sorted((a[dim],b[dim]))
+                for boundary in boundaries[bisect.bisect_right(boundaries,lo):bisect.bisect_left(boundaries,hi)]:
+                    ratio=(boundary-a[dim])/(b[dim]-a[dim])
                     if 0<ratio<1: cuts.add(ratio)
         if a[2]!=b[2]:
             for height in self.heights:

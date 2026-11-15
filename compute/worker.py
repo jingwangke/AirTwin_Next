@@ -1,4 +1,5 @@
 """Pull worker: has no database credentials or host port; communicates through a lease-scoped API."""
+"""Pull模式：Worker主动请求任务，Push模式：JobService主动向Worker推送任务"""
 import json
 import os
 import tempfile
@@ -13,12 +14,15 @@ SECRET=os.environ["WORKER_SECRET"]
 RADIO_ENABLED=os.environ.get("AIRTWIN_RADIO_ENABLED", "false").lower()=="true"
 if len(SECRET)<32: raise RuntimeError("WORKER_SECRET must be at least 32 characters")
 
+#Worker封装的一个HTTP请求工具
 def api(path,body=None,lease=None,binary=False):
     headers={"X-AirTwin-Worker-Key":SECRET}
     if RADIO_ENABLED: headers["X-AirTwin-Radio-Capable"]="true"
     if lease: headers["X-AirTwin-Lease"]=lease
     data=None if body is None else json.dumps(body,allow_nan=False).encode()
+    #请求携带的数据使用JSON格式
     if data is not None: headers["Content-Type"]="application/json"
+    #urllib.request.Request:如果data=None为GET，不为None为POST
     req=urllib.request.Request(BASE+"/internal/worker"+path,data=data,headers=headers)
     with urllib.request.urlopen(req,timeout=30) as response: raw=response.read(LIMITS["maxResultBytes"]+1_000_001)
     if len(raw)>LIMITS["maxResultBytes"]+1_000_000: raise RuntimeError("Oversized API response")
@@ -28,7 +32,7 @@ def api(path,body=None,lease=None,binary=False):
     return result.get("data",{})
 
 def run(job):
-    # 取任务ID和租约
+    #取任务ID和租约
     job_id,lease=job["id"],job["leaseToken"]
     state,result,error="FAILED",None,"Compute process failed"
     with tempfile.TemporaryDirectory(prefix="airtwin-job-") as work:
@@ -38,6 +42,7 @@ def run(job):
             (folder/"asset.bin").write_bytes(api(f"/jobs/{job_id}/asset",lease=lease,binary=True))
         if job["kind"]=="FLEET_PLAN":
             (folder/"radio.json").write_bytes(api(f"/jobs/{job_id}/radio",lease=lease,binary=True))
+        #lambda是Python中创建匿名函数的一种方式，匿名函数就是不需要单独定义函数名的函数
         state,result,error=supervise(folder,lambda progress: api(
             f"/jobs/{job_id}/heartbeat",{"leaseToken":lease,"progress":progress}))
         api(f"/jobs/{job_id}/complete",{"leaseToken":lease,"state":state,"result":result,"error":error})

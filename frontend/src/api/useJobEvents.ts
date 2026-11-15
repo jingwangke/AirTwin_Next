@@ -3,13 +3,13 @@ import { watchLifecycle } from '../composables/lifecycle'
 import { useQueryClient } from '@tanstack/vue-query'
 import { active, pid, springEvents, type Job, type Page } from './spring'
 
-export function useJobEvents(getProject:()=>string,getPage:()=>number,getSelectedId:()=>string,getFilter:()=>string) {
+export function useJobEvents(getProject:()=>string,getSelectedId:()=>string) {
   const cache=useQueryClient()
   const connected=shallowRef(false)
   const setConnected=(value:boolean)=>{connected.value=value}
   watchLifecycle(()=>{
-    const project=getProject(),page=getPage(),selectedId=getSelectedId(),filter=getFilter()
-    if(filter==='disabled'){setConnected(false);return}
+    const project=getProject(),selectedId=getSelectedId()
+    let lastList=''
     let stopped=false,retry=1000,timer:ReturnType<typeof setTimeout>,watchdog:ReturnType<typeof setTimeout>
     let controller:AbortController
     setConnected(false)
@@ -18,11 +18,16 @@ export function useJobEvents(getProject:()=>string,getPage:()=>number,getSelecte
       const alive=()=>{clearTimeout(watchdog);watchdog=setTimeout(()=>controller.abort(),12000);setConnected(true);retry=1000}
       watchdog=setTimeout(()=>controller.abort(),12000)
       try {
-        await springEvents(`${pid(project)}/job-events?page=${page}&selectedId=${encodeURIComponent(selectedId)}${filter}`,controller.signal,raw=>{
+        await springEvents(`${pid(project)}/job-events?page=1&selectedId=${encodeURIComponent(selectedId)}`,controller.signal,raw=>{
           if(stopped)return
           const value=JSON.parse(raw) as {jobs:Page<Job>;selected:Partial<Job>}
           if(!Array.isArray(value.jobs?.rows))throw new Error('Invalid task event')
-          cache.setQueryData(['live-jobs',project,page,filter],value.jobs)
+          // SSE snapshots contain only the first page, never replace the complete list with one.
+          const signature=JSON.stringify(value.jobs)
+          if(signature!==lastList || (selectedId && value.selected.id===selectedId && cache.getQueryData<Job>(['live-job',project,selectedId])?.state!==value.selected.state)){
+            lastList=signature
+            void cache.invalidateQueries({queryKey:['live-jobs',project],exact:true})
+          }
           if(value.selected.id===selectedId&&value.selected.state){
             const key=['live-job',project,selectedId]
             const previous=cache.getQueryData<Job>(key)
@@ -40,6 +45,6 @@ export function useJobEvents(getProject:()=>string,getPage:()=>number,getSelecte
     }
     void connect()
     return()=>{stopped=true;clearTimeout(timer);clearTimeout(watchdog);controller?.abort()}
-  },()=>[getProject(),getPage(),getSelectedId(),getFilter()])
+  },()=>[getProject(),getSelectedId()])
   return connected
 }

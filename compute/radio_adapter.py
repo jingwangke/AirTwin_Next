@@ -6,6 +6,29 @@ import numpy as np
 from radio_limits import LIMITS
 from radio_antenna import array_config_for_mode, create_planar_array, radio_map_precoding
 from radio_scene import export_scene
+from radio_sampling import building_index, cell_values, indoor_mask, refinement_samples, refine_missing
+
+RADIO_SCHEMA_VERSION = 5
+MAX_PRIMARY_RAYS = 8_000_000
+
+RISK_RULE = {"highBelowRssDbm": -100, "highBelowSinrDb": 0,
+             "mediumBelowRssDbm": -90, "mediumBelowSinrDb": 5}
+
+
+def additional_layers(rss, association, best, best_sinr, valid):
+    """Sum non-serving co-channel power in watts; thermal noise is not included."""
+    good_power = np.all(np.isfinite(rss) & (rss >= 0), axis=0)
+    indices = np.arange(rss.shape[0]).reshape((-1,) + (1,) * association.ndim)
+    interference = np.sum(rss, axis=0, where=indices != association[None, ...])
+    known = valid & good_power & np.isfinite(interference)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        dbm = 10 * np.log10(best) + 30
+        sinr_db = 10 * np.log10(best_sinr)
+    high = (dbm < RISK_RULE["highBelowRssDbm"]) | (sinr_db < RISK_RULE["highBelowSinrDb"])
+    medium = (dbm < RISK_RULE["mediumBelowRssDbm"]) | (sinr_db < RISK_RULE["mediumBelowSinrDb"])
+    risk = np.where(high, 2, np.where(medium, 1, 0))
+    return {"interferencePowerW": [float(v) if ok else None for v, ok in zip(interference.flat, known.flat)],
+            "communicationRisk": [int(v) if ok else None for v, ok in zip(risk.flat, known.flat)]}
 
 
 def finite(value, name, low, high):
@@ -30,7 +53,7 @@ def configuration(document, options):
     if cells*len(heights) > LIMITS["maxCells"]:
         raise ValueError(f"Radio map exceeds {LIMITS['maxCells']} total cells; increase grid resolution")
     values = {}
-    for name, default, low, high in (("samplesPerTx",20000,1000,200000),("maxDepth",2,0,3),("seed",41,0,2147483647)):
+    for name, default, low, high in (("maxDepth",3,0,3),("seed",41,0,2147483647)):
         value = finite(options.get(name,default),name,low,high)
         if not value.is_integer():
             raise ValueError(f"{name} must be an integer")
@@ -41,6 +64,11 @@ def configuration(document, options):
             sectors.append({**sector,"stationId":station["id"],"position":[station["xM"],station["yM"],station["heightM"]]})
     if not 1 <= len(sectors) <= 32:
         raise ValueError("Radio solver requires 1 to 32 sectors")
+    ray_limit = min(1_000_000, MAX_PRIMARY_RAYS//(len(sectors)*len(heights)))
+    samples = finite(options.get("samplesPerTx",ray_limit),"samplesPerTx",1000,ray_limit)
+    if not samples.is_integer():
+        raise ValueError("samplesPerTx must be an integer")
+    values["samplesPerTx"] = int(samples)
     include_power = options.get("includeSectorPower", False)
     if not isinstance(include_power, bool):
         raise ValueError("includeSectorPower must be a boolean")
@@ -97,38 +125,71 @@ def solve_radio_map(document, buildings, options, folder, progress=lambda p: Non
     weights = None if omni else radio_map_precoding([SimpleNamespace(electrical_downtilt=s["electricalTiltDeg"]) for s in sectors],config)
     solver = RadioMapSolver()
     bounds = document["bounds"]
+    buildings_by_location = building_index(buildings)
+    noise_w = float(np.asarray(scene.thermal_noise_power).reshape(-1)[0])
+    retry_samples = refinement_samples(settings["samplesPerTx"], len(sectors), len(heights))
     layers = []
     for index,height in enumerate(heights):
         progress(20+int(65*index/len(heights)))
-        radio = solver(scene=scene,center=[bounds["widthM"]/2,bounds["lengthM"]/2,height],orientation=[0,0,0],
+        def solve_layer(samples, seed):
+            return solver(scene=scene,center=[bounds["widthM"]/2,bounds["lengthM"]/2,height],orientation=[0,0,0],
                        size=[bounds["widthM"],bounds["lengthM"]],cell_size=[grid,grid],precoding_vec=weights,
-                       samples_per_tx=settings["samplesPerTx"],max_depth=settings["maxDepth"],los=True,
-                       specular_reflection=True,diffuse_reflection=False,refraction=True,diffraction=False,seed=settings["seed"])
+                       samples_per_tx=samples,max_depth=settings["maxDepth"],los=True,
+                       specular_reflection=True,diffuse_reflection=False,refraction=True,diffraction=False,seed=seed)
+        radio = solve_layer(settings["samplesPerTx"], settings["seed"])
         rss = np.asarray(radio.rss,dtype=float)
         sinr = np.asarray(radio.sinr,dtype=float)
-        association = np.argmax(rss,axis=0)
-        best = np.take_along_axis(rss,association[None,...],axis=0)[0]
-        best_sinr = np.take_along_axis(sinr,association[None,...],axis=0)[0]
-        valid = np.isfinite(best) & (best>0) & np.isfinite(best_sinr) & (best_sinr>0)
         centers = np.asarray(radio.cell_centers,dtype=float)
-        if not np.all(np.isfinite(centers)):
+        if centers.shape != (*rss.shape[1:],3) or not np.all(np.isfinite(centers)):
             raise ValueError("Radio solver returned invalid cell coordinates")
+        inside = indoor_mask(buildings_by_location, centers, height)
+        association,best,best_sinr,valid = cell_values(rss,sinr)
+        candidates = ~valid
+        recovered = np.zeros_like(valid)
+        used_retry_samples = 0
+        if np.any(candidates) and retry_samples >= settings["samplesPerTx"]:
+            retry = solve_layer(retry_samples, (settings["seed"]+1)%2_147_483_648)
+            retry_rss = np.asarray(retry.rss,dtype=float)
+            retry_sinr = np.asarray(retry.sinr,dtype=float)
+            if retry_rss.shape != rss.shape or retry_sinr.shape != sinr.shape or not np.array_equal(np.asarray(retry.cell_centers),centers):
+                raise ValueError("Radio refinement returned a different sampling grid")
+            recovered = refine_missing(rss,sinr,retry_rss,retry_sinr,candidates)
+            association,best,best_sinr,valid = cell_values(rss,sinr)
+            used_retry_samples = retry_samples
+            del retry, retry_rss, retry_sinr
+        # Keep valid native indoor values. Label unsupported cells; presentation
+        # may color them separately, but does not write to this result.
+        source = np.where(inside, np.where(valid,4,6), np.where(valid,1,5))
+        coverage = {"totalCells":int(valid.size), "indoorCells":int(inside.sum()),
+                    "indoorValid":int((inside & valid).sum()), "indoorMissing":int((inside & ~valid).sum()),
+                    "outdoorValid":int((~inside & valid).sum()), "outdoorMissing":int((~inside & ~valid).sum()),
+                    "rayTraced":int(valid.sum()),
+                    "recoveredByRefinement":int(recovered.sum()), "refinementSamplesPerTx":used_retry_samples}
         layers.append({"heightM":height,"shape":list(best.shape),"cellCenters":centers.reshape(-1,3).tolist(),
+                       "samplingCoverage":coverage,
+                       "sampleSource":source.ravel().tolist(),
                        "rssDbm":[float(10*np.log10(x)+30) if ok else None for x,ok in zip(best.flat,valid.flat)],
                        "sinrDb":[float(10*np.log10(x)) if ok else None for x,ok in zip(best_sinr.flat,valid.flat)],
-                       "servingSector":[int(x) if ok else None for x,ok in zip(association.flat,valid.flat)]})
+                       "servingSector":[int(x) if ok else None for x,ok in zip(association.flat,valid.flat)],
+                       **additional_layers(rss, association, best, best_sinr, valid)})
         if settings["includeSectorPower"]:
             if rss.shape[0] != len(sectors) or not np.all(np.isfinite(rss)) or np.any(rss < 0):
                 raise ValueError("Radio solver returned invalid per-sector power")
-            # Sector-major rows share cellCenters order. Zero means no sampled
-            # received power, not a measured guarantee of physical zero signal.
+            # Preserve null in derived metrics for cells with no valid result.
+            # In the sector matrix all-zero vectors keep those cells unknown
+            # when computing alternative sector activity.
+            rss[:,~valid] = 0
             layers[-1]["sectorPowerW"] = rss.reshape(len(sectors), -1).tolist()
     return {"engine":"sionna-rt-2.0.1-cpu","layers":layers,"sectors":metadata,"gridResolutionM":grid,
-            "thermalNoisePowerW":float(np.asarray(scene.thermal_noise_power).reshape(-1)[0]),
+            "radioLayerSchemaVersion":RADIO_SCHEMA_VERSION,
+            "communicationRiskRule":{"version":1,**RISK_RULE},
+            "thermalNoisePowerW":noise_w,
             "bandwidthHz":float(sectors[0]["bandwidthMhz"]*1e6),
             "settings":settings,"antennaModel":"isotropic" if omni else config.model_name,
             "limitations":["RSS is received channel power, not standardized per-reference-element RSRP",
                            "Homogeneous carrier/bandwidth and antenna port profile only",
                            "Port-based panel aperture is an engineering approximation, not a measured antenna pattern",
                            "Flat concrete ground and concrete buildings; no terrain, foliage or material calibration",
-                           "No diffuse reflection or diffraction; Monte Carlo cells without samples are null"]}
+                           "Indoor samples use building envelopes only; no modeled interior partitions or floor plans",
+                           "Only valid Sionna samples are stored as numeric results; missing cells remain null",
+                           "No diffuse reflection or diffraction"]}

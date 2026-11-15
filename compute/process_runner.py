@@ -33,6 +33,7 @@ def supervise(folder, heartbeat, *, command=None, timeout=180, heartbeat_interva
     """Return terminal state, result and error; propagate API/lease loss after cleanup."""
     folder = Path(folder)
     command = command or [sys.executable, str(Path(__file__).with_name("child.py")), str(folder)]
+    #Popen()：启动一个新的操作系统进程，并返回一个用于管理该进程的对象
     process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                                text=True, encoding="utf-8", errors="replace",
                                env=child_environment(os.environ), start_new_session=os.name == "posix")

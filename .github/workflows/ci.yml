@@ -81,6 +81,7 @@ jobs:
             test_process_runner \
             test_radio_activity \
             test_radio_adapter \
+            test_radio_sampling \
             test_radio_scene \
             test_radio_schedule \
             test_child_capacity \

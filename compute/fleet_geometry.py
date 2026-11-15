@@ -40,7 +40,7 @@ def conflict_interval(a, b, horizontal, vertical):
 def segments(path, horizon):
     points,times=path["points"],path["timesSeconds"]
     result=[(tuple(a),tuple(b),ta,tb) for a,b,ta,tb in zip(points,points[1:],times,times[1:])]
-    if times[-1] < horizon:
+    if times[-1] < horizon and not path.get("missionActiveOnly",False):
         result.append((tuple(points[-1]),tuple(points[-1]),times[-1],horizon))
     return result
 

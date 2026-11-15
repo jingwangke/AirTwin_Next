@@ -1,0 +1,9 @@
+{
+  "coordinateFrame": "WGS84",
+  "riskZones": [
+    { "longitude": 113.338, "latitude": 23.166, "radiusM": 40, "minAltitudeM": 40, "maxAltitudeM": 120 }
+  ],
+  "noFlyZones": [
+    { "longitude": 113.3445, "latitude": 23.1623, "radiusM": 45, "minAltitudeM": 20, "maxAltitudeM": 120 }
+  ]
+}

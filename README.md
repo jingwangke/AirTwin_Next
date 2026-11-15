@@ -1,3 +1,5 @@
+> **AirTwin Next：** [安装部署与示例操作手册](doc/HANDOFF.md)。下方若依说明为上游资料，其中的默认账号不适用于 AirTwin Next。
+
 <p align="center">
 	<img alt="logo" src="https://oscimg.oschina.net/oscnet/up-d3d0a9303e11d522a06cd263f3079027715.png">
 </p>

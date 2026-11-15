@@ -8,6 +8,7 @@ Set-Location (Split-Path $PSScriptRoot -Parent)
 . "$PSScriptRoot/test-asset-quota.ps1"
 . "$PSScriptRoot/test-jobs.ps1"
 . "$PSScriptRoot/test-account-security.ps1"
+. "$PSScriptRoot/test-operation-permissions.ps1"
 . "$PSScriptRoot/test-worker-recovery.ps1"
 . "$PSScriptRoot/test-rate-limits.ps1"
 . "$PSScriptRoot/test-legacy-surface.ps1"
@@ -47,6 +48,7 @@ if ($PromptForPassword) {
 }
 $anon = Api '/airtwin/capabilities'
 Check ($anon.code -eq 401) 'anonymous access rejected'
+Check ((Api '/airtwin/permissions').code -eq 401) 'operation permission discovery requires login'
 $live=Api '/health/live'
 Check ($live.status -eq 'up') 'public liveness endpoint'
 $privateHealth=Api '/airtwin/health'
@@ -70,6 +72,7 @@ $probe = 'probe_' + [Guid]::NewGuid().ToString('N').Substring(0, 10)
 $probePassword = [Guid]::NewGuid().ToString('N') + 'Aa1!'
 $id = $null
 $projectId = $null
+$operationRoleId = $null
 try {
     $created = Api '/system/user' 'POST' @{userName=$probe;nickName='Temporary auth test';password=$probePassword;deptId=103;roleIds=@();postIds=@();status='0'} $token
     Check ($created.code -eq 200) 'administrator creates account'
@@ -86,6 +89,9 @@ try {
     $project = Api '/airtwin/projects' 'POST' @{name='Isolation smoke test';description='Temporary project';owner_id=1} $ordinary.token
     Check ($project.code -eq 200 -and $project.data.owner_id -eq $id) 'project owner comes from authenticated identity'
     $projectId = $project.data.id
+    $operationRole = New-AirTwinTestRole $probe $token
+    $operationRoleId = $operationRole.body.roleId
+    Test-AirTwinOperationPermissions $projectId $id $ordinary.token $token $operationRole
     $ownList = Api '/airtwin/projects?page=1&size=10' 'GET' $null $ordinary.token
     Check (@($ownList.rows | Where-Object id -eq $projectId).Count -eq 1) 'owner can list project'
     $adminList = Api '/airtwin/projects' 'GET' $null $token
@@ -127,6 +133,7 @@ try {
 } finally {
     if ($null -ne $projectId -and $ordinary.token) { $null = Api "/airtwin/projects/$projectId" 'DELETE' $null $ordinary.token }
     if ($null -ne $id) { $null = Api "/system/user/$id" 'DELETE' $null $token }
+    if ($null -ne $operationRoleId) { $null = Api "/system/role/$operationRoleId" 'DELETE' $null $token }
 }
 $null = Api '/logout' 'POST' $null $token
 $expired = Api '/getInfo' 'GET' $null $token

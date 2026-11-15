@@ -1,0 +1,8 @@
+{
+  "coordinateFrame": "WGS84",
+  "noFlyZones": [
+    { "longitude": 113.3359340266, "latitude": 23.1683113817, "radiusM": 55, "minAltitudeM": 20, "maxAltitudeM": 120 },
+    { "longitude": 113.3379858422, "latitude": 23.1573070698, "radiusM": 55, "minAltitudeM": 20, "maxAltitudeM": 120 },
+    { "longitude": 113.3417963570, "latitude": 23.1547468829, "radiusM": 55, "minAltitudeM": 20, "maxAltitudeM": 120 }
+  ]
+}

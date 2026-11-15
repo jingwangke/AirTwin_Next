@@ -8,7 +8,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 
-/** Only AirTwin tables are versioned here; upstream system tables remain seeded by Docker. */
+/** AirTwin schema and feature permissions; the base RuoYi system schema is initialized by Docker. */
 @Configuration
 public class DatabaseMigrations
 {

@@ -7,6 +7,9 @@ import org.apache.ibatis.annotations.Param;
 /** SQL is defined in mapper/airtwin/AirTwinJobMapper.xml. Transactions belong to the service. */
 public interface AirTwinJobMapper
 {
+    List<Map<String,Object>> findRadioCandidates(@Param("projectId") String projectId, @Param("sceneId") String sceneId, @Param("version") int version);
+    int failDependencies();
+    List<Map<String,Object>> selectDependencyStatus(@Param("id") String id);
     List<Map<String, Object>> selectOwnedProject(@Param("projectId") String projectId, @Param("owner") long owner, @Param("lock") boolean lock);
 
     List<Map<String, Object>> lockOwner(@Param("owner") long owner);
@@ -17,7 +20,12 @@ public interface AirTwinJobMapper
 
     long countOwnerActiveJobs(@Param("owner") long owner);
 
-    int insertJob(@Param("id") String id, @Param("projectId") String projectId, @Param("sceneId") String sceneId, @Param("version") int version, @Param("owner") long owner, @Param("kind") String kind, @Param("options") String options, @Param("requestKey") String requestKey);
+    int insertJob(@Param("id") String id, @Param("projectId") String projectId, @Param("sceneId") String sceneId, @Param("version") int version, @Param("owner") long owner, @Param("kind") String kind, @Param("options") String options, @Param("requestKey") String requestKey, @Param("internalDependency") boolean internalDependency,
+            @Param("recordId") String recordId, @Param("runNumber") int runNumber);
+
+    List<Map<String,Object>> selectRecordRuns(@Param("recordId") String recordId, @Param("projectId") String projectId);
+    long countRecordDependents(@Param("recordId") String recordId, @Param("projectId") String projectId);
+    int deleteRecordRuns(@Param("recordId") String recordId, @Param("projectId") String projectId);
 
     int insertDependency(@Param("jobId") String jobId, @Param("sourceId") String sourceId);
 
@@ -33,7 +41,10 @@ public interface AirTwinJobMapper
 
     int cancelJob(@Param("id") String id, @Param("projectId") String projectId);
 
+    int cancelUnusedInternalRadio(@Param("id") String id, @Param("projectId") String projectId);
+
     long countDependents(@Param("sourceId") String sourceId);
+    long countReplanReferences(@Param("sourceId") String sourceId, @Param("projectId") String projectId);
 
     int deleteJob(@Param("id") String id, @Param("projectId") String projectId);
 

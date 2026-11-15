@@ -18,7 +18,9 @@ public class JobStreamController
 {
     private final JobService jobs;
     private final JsonMapper json=JsonMapper.builder().build();
+    //“许可证池”
     private final Semaphore slots=new Semaphore(64);
+    //2个线程，跑所有连接的“每2秒查一次”
     private final ScheduledExecutorService scheduler=Executors.newScheduledThreadPool(2, runnable -> {
         Thread thread=new Thread(runnable,"airtwin-sse");thread.setDaemon(true);return thread;
     });

@@ -41,6 +41,13 @@ function Test-JobWorkflow([string]$ProjectId,[string]$OwnerToken,[string]$OtherT
         $request.options.Remove('heightField');$request.Remove('requestKey')
         $done=Wait-JobResult $root $id $OwnerToken
         Check ($done.state -eq 'SUCCEEDED' -and $done.result.buildingCount -eq 1) 'Python imports building geometry'
+        $headers=@{Authorization="Bearer $OwnerToken"}
+        $jsonDownload=Invoke-WebRequest -Uri "$BaseUrl$root/jobs/$id/export?format=json" -Headers $headers -TimeoutSec 15
+        $jsonData=$jsonDownload.Content | ConvertFrom-Json
+        Check (($jsonDownload.Headers['Content-Disposition'] -join '') -match '\.json$' -and $jsonData.id -eq $id -and $jsonData.result.buildingCount -eq 1) 'authorized JSON is a complete attachment'
+        $xlsxDownload=Invoke-WebRequest -Uri "$BaseUrl$root/jobs/$id/export?sheets=summary" -Headers $headers -TimeoutSec 15
+        Check (($xlsxDownload.Headers['Content-Disposition'] -join '') -match '\.xlsx$' -and $xlsxDownload.RawContentLength -gt 100) 'legacy XLSX export URL returns authorized attachment'
+        Check ((Api "$root/jobs/$id/export?format=csv" 'GET' $null $OwnerToken).code -eq 400) 'missing trajectory rejects CSV instead of downloading an empty file'
         Check ($done.result.sceneVersion -eq 1 -and $done.result.sceneSha256 -eq $scene.data.content_sha256) 'task pins exact scene snapshot'
         $summary=Api "$root/jobs/summary" 'GET' $null $OwnerToken
         Check ($summary.code -eq 200 -and $summary.data.total -eq 1 -and $summary.data.active -eq 0 -and $summary.data.counts.SUCCEEDED -eq 1 -and $summary.data.counts.FAILED -eq 0) 'project task summary includes explicit zero state counts'

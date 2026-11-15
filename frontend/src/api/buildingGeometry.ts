@@ -1,9 +1,22 @@
+export interface SceneSector {
+  id:string
+  pattern:'OMNI'|'SECTOR'
+  azimuthDeg:number
+  mechanicalTiltDeg:number
+  electricalTiltDeg:number
+  txPowerDbm:number
+  antennaGainDbi:number
+  frequencyMhz:number
+  bandwidthMhz:number
+  txPorts:number
+}
 export interface SceneDocument {
   name:string
+  description?:string|null
   bounds:{originLongitude:number;originLatitude:number;widthM:number;lengthM:number;maxAltitudeM:number}
   buildingAssetId?:string|null
   geometrySettings?:{inputCoordinates:string;heightField:string}|null
-  baseStations:Array<{id:string;name:string;xM:number;yM:number;heightM:number;sectors:unknown[]}>
+  baseStations:Array<{id:string;name:string;xM:number;yM:number;heightM:number;sectors:SceneSector[]}>
 }
 export interface Building {height:number;rings:[number,number][][]}
 // Same local equirectangular projection and height field contract as compute/engine.py.

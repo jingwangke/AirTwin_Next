@@ -107,7 +107,7 @@ function Test-FleetWorkflow([string]$ProjectId,[string]$OwnerToken,[string]$Othe
         Check ($assignedJob.code -eq 200) 'unassigned inspection points accepted by fleet API'
         $assignedId=$assignedJob.data.id;$fleetIds.Add($assignedId)
         $assignedResult=Wait-JobResult $root $assignedId $OwnerToken
-        Check ($assignedResult.state -eq 'SUCCEEDED' -and $assignedResult.result.assignment.model -eq 'deterministic-balanced-insertion-v1') 'assignment runs before collision-aware planning'
+        Check ($assignedResult.state -eq 'SUCCEEDED' -and $assignedResult.result.assignment.model -eq 'balanced-vrp-local-search-v2') 'assignment runs before collision-aware planning'
         $visitIds=@($assignedResult.result.paths | ForEach-Object { $_.waypointVisits | ForEach-Object { $_.id } } | Sort-Object)
         Check ($visitIds.Count -eq 2 -and ($visitIds -join ',') -eq 'AUTO_E,AUTO_N') 'every automatically assigned point is visited exactly once'
         $windowRequest=$request | ConvertTo-Json -Depth 20 | ConvertFrom-Json -AsHashtable
