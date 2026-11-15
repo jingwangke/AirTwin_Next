@@ -40,6 +40,11 @@ def read_buildings(data: bytes | None, document, options):
     options = {**(document.get("geometrySettings") or {}), **options}
     if data is None:
         return [], ["No building file attached; obstacle checks use only explicit no-fly zones"]
+    from city_map import CITY_MAP_BOUNDS, read_city_buildings
+    if document.get("cityMapRegion") == CITY_MAP_BOUNDS:
+        if options.get("inputCoordinates", "WGS84") != "WGS84":
+            raise ValueError("城市地图选区使用固定 WGS84 投影")
+        return read_city_buildings(data,document["bounds"])
     coordinate_mode = options.get("inputCoordinates", "WGS84")
     if coordinate_mode not in ("WGS84", "LOCAL_ENU"):
         raise ValueError("inputCoordinates must be WGS84 or LOCAL_ENU")

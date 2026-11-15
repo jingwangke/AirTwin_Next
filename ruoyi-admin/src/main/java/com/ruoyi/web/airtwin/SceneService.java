@@ -71,12 +71,29 @@ public class SceneService
 
     private void revision(long owner, String id, int version, SceneModels.Document document)
     {
+        boolean cityMap=false;
         if (document.buildingAssetId() != null)
         {
             var assets = mapper.selectBuildingAsset(id, document.buildingAssetId());
             if (assets.isEmpty()) throw new ServiceException("Building asset must belong to this project and have a building kind",400);
+            var asset=assets.get(0);
+            cityMap=CityMapArchive.KIND.equals(asset.get("kind"));
+            if (cityMap) {
+                var archive=CityMapArchive.read((byte[])asset.get("content"));
+                var settings=document.geometrySettings();
+                if (CityMapArchive.MAP_BOUNDS.equals(document.cityMapRegion())) {
+                    if (!archive.contains(document.bounds())||!CityMapArchive.TILE_GEOMETRY.equals(settings))
+                        throw new ServiceException("仿真范围必须在地图覆盖内，且宽、长至少为 10 米",400);
+                } else {
+                    byte[] geometry=archive.region(document.cityMapRegion());
+                    var preview=BuildingImportPreview.preview(geometry,settings==null?"":settings.heightField());
+                    if (!preview.get("bounds").equals(document.bounds()) || !preview.get("geometrySettings").equals(settings))
+                        throw new ServiceException("仿真区域范围和坐标设置必须与所选地图区域一致",400);
+                }
+            }
         }
-        var normalized = new SceneModels.Document(document.name().strip(), document.description() == null ? "" : document.description(), document.bounds(), document.baseStations(),document.buildingAssetId(),document.geometrySettings());
+        if (!cityMap && document.cityMapRegion()!=null) throw new ServiceException("仿真区域必须关联城市地图包",400);
+        var normalized = new SceneModels.Document(document.name().strip(), document.description() == null ? "" : document.description(), document.bounds(), document.baseStations(),document.buildingAssetId(),document.geometrySettings(),document.cityMapRegion());
         String content = json.writeValueAsString(normalized);
         byte[] bytes = content.getBytes(StandardCharsets.UTF_8);
         if (bytes.length > 2_000_000) throw new ServiceException("Scene configuration exceeds 2 MB", 400);

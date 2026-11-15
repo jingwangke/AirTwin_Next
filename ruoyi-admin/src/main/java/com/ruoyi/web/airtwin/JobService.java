@@ -117,6 +117,8 @@ public class JobService
             throw new ServiceException("计算参数未修改，请先修改参数",409);
         if(input.kind()==Kind.RADIO_MAP && (!radioEnabled || !Boolean.TRUE.equals(status().get("radioWorkerOnline"))))
             throw new ServiceException("Radio computation is not enabled or no capable worker is online",503);
+        if((input.kind()==Kind.RADIO_MAP||input.kind()==Kind.FLEET_PLAN)&&doc.baseStations().isEmpty())
+            throw new ServiceException("请先在场景数据中导入基站，再进行无线覆盖或多机航迹规划",400);
         String radioSource=null;
         if(input.kind()==Kind.FLEET_PLAN)
         {
@@ -419,7 +421,11 @@ public class JobService
         var job=leased(id,token);
         var rows=mapper.selectRevisionAsset((String)job.get("scene_id"), ((Number)job.get("scene_version")).intValue());
         if(rows.isEmpty()) throw new ServiceException("No building asset",404);
-        return (byte[])rows.get(0).get("content");
+        var asset=rows.get(0);
+        byte[] bytes=(byte[])asset.get("content");
+        String region=(String)asset.get("city_map_region");
+        return CityMapArchive.KIND.equals(asset.get("kind")) && !CityMapArchive.MAP_BOUNDS.equals(region)
+            ? CityMapArchive.read(bytes).region(region) : bytes;
     }
 
     @Transactional

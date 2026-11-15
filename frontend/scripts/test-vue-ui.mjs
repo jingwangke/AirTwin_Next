@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { Window } from 'happy-dom'
 import { createServer } from 'vite'
+import { zipSync } from 'three/addons/libs/fflate.module.js'
 
 const window = new Window({ url: 'http://localhost/' })
 for (const name of ['window', 'document', 'navigator', 'HTMLElement', 'Element', 'SVGElement', 'Node', 'Event', 'File']) {
@@ -109,7 +110,12 @@ try {
   const recordsFixture=[record,radio,fleet], writes=[], rerunSources=[], deletedRecords=[], deletedVersions=[]
   const respond=data=>Response.json({code:200,data})
   const originalFetch=globalThis.fetch
-  let sceneWrites=0
+  let sceneWrites=0, cityUploaded=false, importedScene, cityReads=0
+  const cityMapFixture=zipSync({'manifest.json':new TextEncoder().encode(JSON.stringify({
+    format:'airtwin-city-map-v1',version:2,mapName:'广州地图',origin_wgs84:[113,23],
+    meters_per_longitude_degree:102281,meters_per_latitude_degree:111320,
+    tiles:[{id:'0_0',bounds_m:[0,0,12000,10000]}],
+  }))})
   let stationVersion=0, rejectStationSave=false
   const stationWrites=[], stationRevisions=new Map()
   let operationGrants=['*:*:*']
@@ -131,15 +137,25 @@ try {
       const version=Number(url.searchParams.get('version')??stationVersion)
       return respond({id:'s',version,current_version:stationVersion,document:stationRevisions.get(version)})
     }
-    if(url.pathname.endsWith('/scenes/s')&&request?.method==='PUT'){sceneWrites++;return respond({id:'s'})}
+    if(url.pathname.endsWith('/scenes/s')&&request?.method==='PUT'){sceneWrites++;importedScene=JSON.parse(request.body);return respond({id:'s'})}
     if(url.pathname.endsWith('/scenes/s'))return respond({
       version:Number(url.searchParams.get('version')??1),
       document:{name:'五山校区',baseStations:[{id:'BS1',name:'基站 1',xM:25,yM:25,heightM:15,sectors:[{}]}],
         bounds:{widthM:75,lengthM:75,maxAltitudeM:200,originLongitude:113,originLatitude:23}},
     })
-    if(url.pathname.endsWith('/assets')&&request?.method==='POST')return respond({id:'uploaded'})
-    if(url.pathname.endsWith('/assets'))return respond({rows:[],total:0})
-    if(url.pathname.endsWith('/imports/buildings/uploaded/preview'))return respond({
+    if(url.pathname.endsWith('/assets')&&request?.method==='POST'){
+      if(request.body.get('kind')==='CITY_MAP_ZIP'){cityUploaded=true;return respond({id:'city-map'})}
+      return respond({id:'uploaded'})
+    }
+    if(url.pathname.endsWith('/assets'))return respond({rows:cityUploaded?[{id:'city-map',kind:'CITY_MAP_ZIP',filename:'guangzhou.zip'}]:[],total:Number(cityUploaded)})
+    if(url.pathname.endsWith('/assets/city-map/content')){
+      cityReads++
+      return new Response(cityMapFixture,{headers:{'Content-Type':'application/octet-stream'}})
+    }
+    if(url.pathname.endsWith('/imports/city-maps/city-map/regions'))return respond({
+      name:'广州地图',extent:{west:113,south:23,east:113.1,north:23.1},regions:[{id:'wushan',name:'五山校区'}],
+    })
+    if(url.pathname.endsWith('/imports/buildings/city-map/preview')&&url.searchParams.get('region')==='wushan')return respond({
       bounds:{widthM:75,lengthM:75,maxAltitudeM:200,originLongitude:113,originLatitude:23},
       geometrySettings:{inputCoordinates:'WGS84',heightField:'height_m'},buildingCount:10,warnings:[],
     })
@@ -250,27 +266,37 @@ try {
     host.querySelector('.import-trigger').click()
     await nextTick()
     const wizard=host.querySelector('.region-import-wizard')
-    assert.match(wizard.querySelector('[aria-current=step]').textContent,/上传/)
-    const formName=wizard.querySelector('input[placeholder="例如：华工五山校区"]')
-    formName.value='五山校区测试版'
-    formName.dispatchEvent(new Event('input'))
+    assert.equal(wizard.querySelector('[aria-current=step]'),null)
+    assert.doesNotMatch(wizard.textContent,/预览仿真区域|确认并保存|点击替换/)
+    const inputMap=wizard.querySelector('input[accept=".zip"]')
+    Object.defineProperty(inputMap,'files',{value:[new File(['test'],'guangzhou.zip')]})
+    inputMap.dispatchEvent(new Event('change'))
+    await waitFor(()=>host.querySelector('.city-map-preview .building-scene'))
+    assert.equal(cityReads,1)
+    assert.equal(sceneWrites,0)
+    const region=await waitFor(()=>[...wizard.querySelectorAll('select')].find(select=>[...select.options].some(option=>option.value==='wushan')))
+    assert.equal(region.value,'_whole')
+    assert.equal(wizard.querySelector('.btn.primary').disabled,false,'whole map can be saved without stations')
+    assert.ok([...wizard.querySelectorAll('.field-section-title')].some(node=>node.textContent==='基站数据'))
+    assert.doesNotMatch(wizard.textContent,/基站数据（可选）/)
+    assert.doesNotMatch(host.querySelector('.city-map-preview').textContent,/尚未关联建筑文件/)
+    region.value='wushan'
+    region.dispatchEvent(new Event('change'))
+    await nextTick()
+    assert.equal(wizard.querySelector('.btn.primary').disabled,false,'a preset can also be saved without stations')
     const replace=wizard.querySelector('input[type=checkbox]')
     replace.checked=true
-    replace.dispatchEvent(new Event('input'))
-    wizard.querySelectorAll('input[type=file]').forEach((field,i)=>{
-      Object.defineProperty(field,'files',{value:[new File(['test'],i?'stations.xlsx':'building.geojson')]})
-      field.dispatchEvent(new Event('change'))
-    })
-    wizard.querySelector('.btn.primary').click()
-    await waitFor(()=>wizard.querySelector('[aria-current=step]')?.textContent.includes('预览'))
-    assert.equal(sceneWrites,0)
-    wizard.querySelector('.btn.primary').click()
+    replace.dispatchEvent(new Event('change'))
     await nextTick()
-    assert.match(wizard.querySelector('.import-affected').textContent,/无线覆盖.*已完成/)
+    assert.match(wizard.textContent,/历史计算仍关联原版本/)
     assert.equal(sceneWrites,0)
+    assert.equal(wizard.querySelector('.btn.primary').textContent,'保存仿真区域')
     wizard.querySelector('.btn.primary').click()
     await waitFor(()=>!host.querySelector('.region-import-wizard'))
     assert.equal(sceneWrites,1)
+    assert.equal(importedScene.document.buildingAssetId,'city-map')
+    assert.equal(importedScene.document.cityMapRegion,'wushan')
+    assert.equal(importedScene.document.baseStations.length,1,'existing stations are kept when updating an unchanged frame')
     newCalculation().click()
     const taskDialog=await waitFor(dialog)
     assert.equal(host.querySelector('.workspace').dataset.mode,'browse')
@@ -406,7 +432,8 @@ try {
     const priorRadio=await waitFor(()=>host.querySelector('.saved-task-setup'))
     assert.ok(priorRadio.querySelector('button.primary').disabled,'cannot rerun an older version while the latest run is active')
 
-    const sceneDoc={name:'五山校区',baseStations:[],bounds:{widthM:75,lengthM:75,maxAltitudeM:200,originLongitude:0,originLatitude:0}}
+    const sceneDoc={name:'五山校区',baseStations:[{id:'BS1',name:'基站 1',xM:25,yM:25,heightM:15,sectors:[{}]}],
+      bounds:{widthM:75,lengthM:75,maxAltitudeM:200,originLongitude:0,originLatitude:0}}
     queryClient.setQueryData(['live-scene','p','s',1],{version:1,document:sceneDoc})
     const fleetRecord=Array.from(host.querySelectorAll('.job-record')).find(card=>card.querySelector('.job-record-heading b')?.textContent==='航线规划')
     fleetRecord.querySelector('.task-select').click()
@@ -668,6 +695,129 @@ try {
   } finally {
     app5.unmount()
     queryClient.clear()
+    globalThis.fetch=originalFetch
+  }
+  const {RegionSummary}=await server.ssrLoadModule('/src/components/RegionSummary.tsx')
+  const mapAction=shallowRef(null), pickingStation=shallowRef(false)
+  const original={id:'station-scene',version:1,current_version:1,document:{name:'地图点选测试',
+    bounds:{widthM:100,lengthM:160,maxAltitudeM:120,originLongitude:113,originLatitude:23},baseStations:[]}}
+  const stationSnapshot=shallowRef(original)
+  let marker,stationUpdate
+  const stationApp=createApp({render:()=>h(RegionSummary,{
+    project:'p',snapshot:stationSnapshot.value,currentVersion:stationSnapshot.value.version,mapEditable:true,
+    mapAction:mapAction.value,pickingStation:pickingStation.value,onPickStation:active=>{pickingStation.value=active},
+    onDraftMarkers:value=>{marker=value},onSaved:(_project,saved)=>{stationSnapshot.value=saved},
+  })})
+  const stationClient=new QueryClient({defaultOptions:{queries:{gcTime:0},mutations:{gcTime:0}}})
+  stationApp.use(VueQueryPlugin,{queryClient:stationClient})
+  stationApp.provide(ssrContextKey,{modules:new Set()})
+  globalThis.fetch=async(_path,request)=>{
+    stationUpdate=JSON.parse(request.body)
+    return respond({id:'station-scene',version:2,current_version:2,document:stationUpdate.document})
+  }
+  try{
+    stationApp.mount(host)
+    const stationButton=text=>[...host.querySelectorAll('button')].find(button=>button.textContent.trim()===text)
+    stationButton('地图点选新增').click()
+    await nextTick();assert.equal(pickingStation.value,true)
+    mapAction.value={kind:'add',point:{xM:23.1252,yM:45.8752}}
+    await waitFor(()=>host.querySelector('[data-station-draft=true]'))
+    const stationRow=id=>host.querySelector('[data-station-id="'+id+'"]')
+    const input=name=>[...stationRow('BS1').querySelectorAll('label')].find(label=>label.textContent===name).querySelector('input')
+    const fill=(name,value)=>{const field=input(name);field.value=value;field.dispatchEvent(new Event('input'))}
+    assert.deepEqual([input('X（向东） m').value,input('Y（向北） m').value],['23.125','45.875'])
+    assert.deepEqual(marker,[{id:'BS1',xM:23.125,yM:45.875,heightM:30}])
+    mapAction.value={kind:'add',point:{xM:50,yM:100}}
+    await waitFor(()=>stationRow('BS2'))
+    assert.equal(pickingStation.value,true)
+    assert.equal(stationButton('保存基站参数').disabled,true)
+    stationButton('完成点选').click()
+    await nextTick()
+    fill('X（向东） m','32.5')
+    fill('Y（向北） m','60')
+    fill('高度（Z） m','18')
+    fill('方位角 °','90')
+    fill('机械下倾角 °','3')
+    fill('电子下倾角 °','6')
+    await nextTick()
+    assert.deepEqual(marker,[{id:'BS1',xM:32.5,yM:60,heightM:18},{id:'BS2',xM:50,yM:100,heightM:30}])
+    stationButton('保存基站参数').click()
+    await waitFor(()=>stationSnapshot.value.version===2)
+    assert.equal(stationUpdate.expectedVersion,1)
+    assert.equal(original.document.baseStations.length,0)
+    assert.deepEqual(stationUpdate.document.baseStations.map(s=>[s.xM,s.yM,s.heightM,s.sectors[0].azimuthDeg,
+      s.sectors[0].mechanicalTiltDeg,s.sectors[0].electricalTiltDeg]),[[32.5,60,18,90,3,6],[50,100,30,0,0,0]])
+    mapAction.value={kind:'select',id:'BS1'}
+    await waitFor(()=>host.querySelector('[data-station-id="BS1"] input[type=number]'))
+    assert.equal(host.querySelector('[data-station-id="BS1"]').open,true)
+    assert.equal(input('X（向东） m').value,'32.5')
+  }finally{
+    stationApp.unmount()
+    stationClient.clear()
+    globalThis.fetch=originalFetch
+  }
+  const {RegionImport}=await server.ssrLoadModule('/src/components/RegionImport.tsx')
+  const importPoint=shallowRef(null), importPicking=shallowRef(false)
+  let importMarker, importPayload, savedRegion
+  const importApp=createApp({render:()=>h(RegionImport,{
+    project:'point-pick',stationPoint:importPoint.value,pickingStation:importPicking.value,
+    onPickStation:active=>{importPicking.value=active},onStationMap:value=>{importMarker=value?.markers},
+    onSaved:id=>{savedRegion=id},onMapSelected:()=>{},onPickRange:()=>{},
+  })})
+  importApp.use(VueQueryPlugin,{queryClient:stationClient})
+  importApp.provide(ssrContextKey,{modules:new Set()})
+  globalThis.fetch=async(path,request)=>{
+    const url=new URL(path,'http://localhost')
+    if(url.pathname.endsWith('/assets'))return respond({rows:[{id:'guangzhou',kind:'CITY_MAP_ZIP',filename:'guangzhou.zip'}],total:1})
+    if(url.pathname.endsWith('/imports/city-maps/guangzhou/regions'))return respond({name:'广州地图',regions:[],extent:{west:113,south:23,east:113.1,north:23.1}})
+    if(url.pathname.endsWith('/scenes')&&request.method==='POST'){
+      importPayload=JSON.parse(request.body);return respond({id:'point-picked-region'})
+    }
+    throw Error('Unexpected import request: '+path)
+  }
+  try{
+    importApp.mount(host)
+    const button=text=>[...host.querySelectorAll('button')].find(node=>node.textContent.trim()===text)
+    await waitFor(()=>button('地图点选新增')&&!button('地图点选新增').disabled)
+    assert.equal(button('保存仿真区域').disabled,false)
+    button('地图点选新增').click()
+    await nextTick();assert.equal(importPicking.value,true)
+    importPoint.value={xM:-10,yM:50}
+    await waitFor(()=>host.textContent.includes('请点击所选仿真范围内的位置'))
+    assert.equal(importPicking.value,true)
+    importPoint.value={xM:20.1254,yM:55.25}
+    await waitFor(()=>host.querySelector('.imported-station-draft'))
+    assert.equal(importPicking.value,true)
+    assert.deepEqual(importMarker,[{id:'BS1',xM:20.125,yM:55.25,heightM:30}])
+    importPoint.value={xM:25,yM:82}
+    await waitFor(()=>importMarker.length===2)
+    importPoint.value={xM:35,yM:95}
+    await waitFor(()=>importMarker.length===3)
+    button('完成点选').click()
+    await nextTick();assert.equal(importPicking.value,false)
+    const row=id=>host.querySelector('.imported-station-draft[data-station-id="'+id+'"]')
+    const rowButton=(id,text)=>[...row(id).querySelectorAll('button')].find(node=>node.textContent===text)
+    rowButton('BS2','移除').click()
+    await waitFor(()=>!row('BS2'))
+    const inputs=[...row('BS1').querySelectorAll('input')]
+    assert.deepEqual(inputs.map(input=>input.value),['20.125','55.25','30','0','0','0'])
+    for(const [i,value] of ['34.5','67','42','135','4','6'].entries()){
+      inputs[i].value=value;inputs[i].dispatchEvent(new Event('input'))
+    }
+    await nextTick()
+    assert.deepEqual(importMarker,[{id:'BS1',xM:34.5,yM:67,heightM:42},{id:'BS3',xM:35,yM:95,heightM:30}])
+    rowButton('BS1','重新点选').click()
+    await nextTick();assert.equal(importPicking.value,true)
+    importPoint.value={xM:100,yM:105}
+    await waitFor(()=>!importPicking.value)
+    assert.deepEqual(importMarker,[{id:'BS1',xM:100,yM:105,heightM:42},{id:'BS3',xM:35,yM:95,heightM:30}])
+    button('保存仿真区域').click()
+    await waitFor(()=>savedRegion==='point-picked-region')
+    assert.deepEqual(importPayload.baseStations.map(({id,xM,yM,heightM,sectors:[{azimuthDeg,mechanicalTiltDeg,electricalTiltDeg}]})=>
+      [id,xM,yM,heightM,azimuthDeg,mechanicalTiltDeg,electricalTiltDeg]),[['BS1',100,105,42,135,4,6],['BS3',35,95,30,0,0,0]])
+  }finally{
+    importApp.unmount()
+    stationClient.clear()
     globalThis.fetch=originalFetch
   }
   const {QuickRadio}=await server.ssrLoadModule('/src/components/QuickRadio.tsx')

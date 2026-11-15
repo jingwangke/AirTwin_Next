@@ -15,6 +15,7 @@ export interface SceneDocument {
   description?:string|null
   bounds:{originLongitude:number;originLatitude:number;widthM:number;lengthM:number;maxAltitudeM:number}
   buildingAssetId?:string|null
+  cityMapRegion?:string|null
   geometrySettings?:{inputCoordinates:string;heightField:string}|null
   baseStations:Array<{id:string;name:string;xM:number;yM:number;heightM:number;sectors:SceneSector[]}>
 }

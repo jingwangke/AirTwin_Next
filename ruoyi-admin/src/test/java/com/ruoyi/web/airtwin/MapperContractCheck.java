@@ -65,6 +65,12 @@ public final class MapperContractCheck
         require(times.equals(Map.of("created_at","2026-11-12T11:44:49.058Z","updated_at","2026-11-12T11:45:33.602Z")),"REST/SSE task time is an explicit UTC instant");
         require(!sql("Asset.selectAsset",Map.of("content",false)).contains(",content"), "Metadata must omit binary");
         require(sql("Asset.selectAsset",Map.of("content",true)).contains(",content"), "Binary requested");
+        String cityAsset=sql("Scene.selectBuildingAsset",Map.of());
+        require(cityAsset.contains("s.id=? AND a.id=?") && cityAsset.contains("s.project_id=a.project_id")
+            && cityAsset.contains("'CITY_MAP_ZIP'"),"City map is a project-owned building source");
+        String revisionAsset=sql("Job.selectRevisionAsset",Map.of());
+        require(revisionAsset.contains("r.version=ra.version") && revisionAsset.contains("$.cityMapRegion")
+            && revisionAsset.contains("ra.scene_id=? AND ra.version=?"),"Worker selects the immutable map region for the job revision");
         require(!sql("Job.selectJobs",Map.of()).contains("AND kind="), "Optional filters absent");
         for(String method:new String[]{"Job.selectJobs","Job.countJobs"}) {
             require(sql(method,Map.of()).contains("internal_dependency=FALSE"),"Internal coverage is excluded before pagination");

@@ -27,6 +27,7 @@ export const NewCalculationDialog=defineComponent((props:{
     retry:false,staleTime:Infinity,
   }))))
   const document=computed(()=>snapshot.data?.version===props.version?snapshot.data.document:undefined)
+  const noStations=computed(()=>document.value?.baseStations.length===0)
   onMounted(()=>dialog.value?.showModal())
   function close() {
     dialog.value?.close()
@@ -50,11 +51,12 @@ export const NewCalculationDialog=defineComponent((props:{
       <p class="new-calculation-region">{props.regionName} · v{props.version}</p>
       <label>任务类型<select aria-label="新建计算任务类型" value={kind.value} autofocus onChange={(e:Event)=>{kind.value=(e.target as HTMLSelectElement).value as Kind|''}}>
         <option value="" disabled>选择任务类型</option>
-        {calculationKinds.map(choice=><option key={choice.value} value={choice.value}>{choice.label}</option>)}
+        {calculationKinds.map(choice=><option key={choice.value} value={choice.value} disabled={noStations.value&&choice.value!=='VALIDATE_SCENE'}>{choice.label}</option>)}
       </select></label>
+      {noStations.value&&<p>当前区域未配置基站。可进行区域数据校验；无线覆盖与多机航迹规划需先在「场景数据」导入基站。</p>}
       {kind.value&&snapshot.isPending&&<p role="status">正在加载区域数据…</p>}
       {kind.value&&(snapshot.isError||snapshot.isSuccess&&!document.value)&&<p class="live-error" role="alert">区域数据加载失败。 <button type="button" onClick={()=>void snapshot.refetch()}>重试</button></p>}
-      {kind.value&&document.value&&<div class="new-calculation-parameters">
+      {kind.value&&document.value&&(!noStations.value||kind.value==='VALIDATE_SCENE')&&<div class="new-calculation-parameters">
         {kind.value==='RADIO_MAP'
           ? <QuickRadio project={props.project} scene={props.scene} version={props.version} document={document.value} onOpen={props.onSubmitted}/>
           : <TaskSetup key={kind.value} project={props.project} scene={props.scene} version={props.version} document={document.value} kind={kind.value}

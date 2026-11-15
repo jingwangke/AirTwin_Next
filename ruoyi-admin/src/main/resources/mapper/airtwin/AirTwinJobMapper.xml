@@ -164,7 +164,10 @@
     </select>
 
     <select id="selectRevisionAsset" resultType="java.util.LinkedHashMap" useCache="false" flushCache="true">
-        SELECT a.content FROM at_revision_asset ra JOIN at_asset a ON a.id=ra.asset_id WHERE ra.scene_id=#{sceneId} AND ra.version=#{version}
+        SELECT a.content, a.kind, JSON_UNQUOTE(JSON_EXTRACT(r.content,'$.cityMapRegion')) AS city_map_region
+        FROM at_revision_asset ra JOIN at_asset a ON a.id=ra.asset_id
+        JOIN at_scene_revision r ON r.scene_id=ra.scene_id AND r.version=ra.version
+        WHERE ra.scene_id=#{sceneId} AND ra.version=#{version}
     </select>
 
     <select id="selectRadioDependency" resultType="java.util.LinkedHashMap" useCache="false" flushCache="true">

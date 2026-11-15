@@ -1,12 +1,9 @@
 import * as THREE from 'three';
 import type { SceneDocument } from '../../api/buildingGeometry';
+import type { CityMap, CityTileManifest } from '../../api/cityMapArchive';
 
 type Bounds = SceneDocument['bounds'];
 type Tile = {id:string; bounds_m:[number,number,number,number]};
-type Manifest = {
-    version:number; origin_wgs84:[number,number];
-    meters_per_longitude_degree:number; meters_per_latitude_degree:number; tiles:Tile[];
-};
 const root = `${import.meta.env.BASE_URL}models/guangzhou-context`;
 
 export function hasGuangzhouContext(bounds:Bounds) {
@@ -17,7 +14,7 @@ export function hasGuangzhouContext(bounds:Bounds) {
         bounds.originLatitude >= 23.12 && north <= 23.2;
 }
 
-export function contextGeometry(buffer:ArrayBuffer, bounds:Bounds, scale:THREE.Vector2, offset:THREE.Vector2) {
+export function contextGeometry(buffer:ArrayBuffer, bounds:Bounds|null, scale:THREE.Vector2, offset:THREE.Vector2) {
     if (buffer.byteLength < 16 || new TextDecoder().decode(new Uint8Array(buffer,0,7)) !== 'ATPNRM1')
         throw new Error('Unsupported Guangzhou building tile');
     const header = new DataView(buffer);
@@ -26,6 +23,16 @@ export function contextGeometry(buffer:ArrayBuffer, bounds:Bounds, scale:THREE.V
     if (indexOffset+indices*4 !== buffer.byteLength || indices%3) throw new Error('Invalid Guangzhou building tile length');
     const positions = new Float32Array(buffer,16,vertices*3);
     const faces = new Uint32Array(buffer,indexOffset,indices);
+    if(!bounds) {
+        if(faces.some(index=>index>=vertices))throw new Error('Invalid Guangzhou building tile index');
+        for(let i=0;i<positions.length;i+=3) {
+            positions[i]=positions[i]*scale.x+offset.x;
+            positions[i+1]=positions[i+1]*scale.y+offset.y;
+        }
+        return new THREE.BufferGeometry()
+            .setAttribute('position',new THREE.BufferAttribute(positions,3))
+            .setIndex(new THREE.BufferAttribute(faces,1));
+    }
     const parents = Uint32Array.from({length:vertices},(_,i)=>i);
     function rootOf(i:number) {
         while (parents[i]!==i) {parents[i]=parents[parents[i]];i=parents[i];}
@@ -64,10 +71,14 @@ export function contextGeometry(buffer:ArrayBuffer, bounds:Bounds, scale:THREE.V
     return geometry;
 }
 
-export async function loadGuangzhouContext(bounds:Bounds, signal:AbortSignal, add:(geometry:THREE.BufferGeometry)=>void) {
-    const response = await fetch(`${root}/manifest.json`,{signal});
-    if(!response.ok || !response.headers.get('content-type')?.includes('application/json'))return 0;
-    const data:Manifest = await response.json();
+export async function loadGuangzhouContext(bounds:Bounds, signal:AbortSignal, add:(geometry:THREE.BufferGeometry)=>void, map?:CityMap|null, overview=false) {
+    let data:CityTileManifest;
+    if(map)data=map.manifest;
+    else {
+        const response = await fetch(`${root}/manifest.json`,{signal});
+        if(!response.ok || !response.headers.get('content-type')?.includes('application/json'))return 0;
+        data=await response.json();
+    }
     if(data.version!==2 || !Array.isArray(data.tiles))return 0;
     const scale=new THREE.Vector2(
         111320*Math.cos(THREE.MathUtils.degToRad(bounds.originLatitude))/data.meters_per_longitude_degree,
@@ -85,11 +96,18 @@ export async function loadGuangzhouContext(bounds:Bounds, signal:AbortSignal, ad
         while (!signal.aborted && next<tiles.length) {
             const tile=tiles[next++];
             try {
-                const tileResponse=await fetch(`${root}/tiles/${tile.id}.bin`,{signal});
-                if(!tileResponse.ok)continue;
-                const buffer=await tileResponse.arrayBuffer();
+                let buffer:ArrayBuffer|undefined;
+                if(map) {
+                    await new Promise<void>(resolve=>requestAnimationFrame(()=>resolve()));
+                    buffer=map.tile(tile.id);
+                } else {
+                    const tileResponse=await fetch(`${root}/tiles/${tile.id}.bin`,{signal});
+                    if(!tileResponse.ok)continue;
+                    buffer=await tileResponse.arrayBuffer();
+                }
                 if(signal.aborted)return;
-                const geometry=contextGeometry(buffer,bounds,scale,offset);
+                if(!buffer)continue;
+                const geometry=contextGeometry(buffer,overview?null:bounds,scale,offset);
                 if(geometry){add(geometry);loaded++;}
             } catch(error) {
                 if(!signal.aborted)console.warn('Guangzhou context tile skipped',tile.id,error);

@@ -104,7 +104,7 @@ public class BaseStationImport
         }
         catch(ServiceException ex) { throw ex; }
         catch(Exception ex) { throw bad("Invalid XLSX workbook; no scene changes were saved"); }
-        var document=new SceneModels.Document(current.name(),current.description(),current.bounds(),stations,current.buildingAssetId(),current.geometrySettings());
+        var document=new SceneModels.Document(current.name(),current.description(),current.bounds(),stations,current.buildingAssetId(),current.geometrySettings(),current.cityMapRegion());
         var errors=validator.validate(document);
         if(!errors.isEmpty()) { var e=errors.iterator().next(); throw bad(e.getPropertyPath()+": "+e.getMessage()); }
         SceneModels.validate(document);

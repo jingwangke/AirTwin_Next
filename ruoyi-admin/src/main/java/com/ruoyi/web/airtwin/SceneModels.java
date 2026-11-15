@@ -50,7 +50,12 @@ public final class SceneModels
             @NotNull @Valid Bounds bounds,
             @NotNull @Size(max=500) List<@NotNull @Valid BaseStation> baseStations,
             @Pattern(regexp="[0-9a-fA-F-]{36}") String buildingAssetId,
-            @Valid GeometrySettings geometrySettings) {}
+            @Valid GeometrySettings geometrySettings,
+            @Pattern(regexp="[a-z0-9_-]{1,40}") String cityMapRegion) {
+        public Document(String name,String description,Bounds bounds,List<BaseStation> baseStations,String buildingAssetId,GeometrySettings geometrySettings) {
+            this(name,description,bounds,baseStations,buildingAssetId,geometrySettings,null);
+        }
+    }
 
     public record Update(@NotNull @Min(1) Integer expectedVersion, @NotNull @Valid Document document) {}
 

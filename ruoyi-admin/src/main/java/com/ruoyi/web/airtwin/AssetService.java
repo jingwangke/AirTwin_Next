@@ -60,10 +60,12 @@ public class AssetService
             case "BASE_STATIONS_XLSX" -> { if (!suffix.endsWith(".xlsx")) throw bad(); yield "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"; }
             case "BUILDINGS_GEOJSON" -> { if (!suffix.endsWith(".geojson") && !suffix.endsWith(".json")) throw bad(); yield "application/geo+json"; }
             case "BUILDINGS_SHP_ZIP" -> { if (!suffix.endsWith(".zip")) throw bad(); yield "application/zip"; }
+            case CityMapArchive.KIND -> { if (!suffix.endsWith(".zip")) throw bad(); yield "application/zip"; }
             default -> throw bad();
         };
         byte[] content = file.getBytes();
         if (content.length>5_000_000) throw bad();
+        if (CityMapArchive.KIND.equals(kind)) CityMapArchive.read(content);
         // The project row lock serializes uploads and deletes across all API instances.
         var usage=usage(project);
         if((long)usage.get("remainingFiles")<1 || (long)usage.get("remainingBytes")<content.length)

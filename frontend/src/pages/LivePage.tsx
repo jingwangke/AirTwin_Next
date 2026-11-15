@@ -5,6 +5,8 @@ import { watchLifecycle } from '../composables/lifecycle';
 import { useMutation, useQuery, useQueryClient } from "@tanstack/vue-query";
 import { spring, login, logout, pid, active, states, type Captcha, type Job, type Page, type Project, type Scene } from '../api/spring';
 import { groupJobRecords, jobVersionLabel, recordIdOf } from '../api/jobRecords';
+import type { GeographicBounds } from '../api/cityMapRegion';
+import type { StationDraftMarker, StationGroundPoint, StationMapAction } from '../api/sceneStationEdit';
 import { formatJobTime } from '../api/jobTime';
 import { canOperate, operation } from '../api/permissions';
 import { LoginArtwork } from '../components/LoginArtwork';
@@ -29,7 +31,7 @@ import { JobRecord } from '../components/JobRecord';
 import { BuildingAssets } from '../components/BuildingAssets';
 import { RegionSummary } from '../components/RegionSummary';
 import type { SceneSnapshot } from '../api/sceneStationEdit';
-import { RegionImport } from '../components/RegionImport';
+import { RegionImport, type ImportStationMap } from '../components/RegionImport';
 
 import type { InspectionMission } from '../api/inspectionMission';
 import { NewCalculationDialog, calculationKinds } from '../components/NewCalculationDialog';
@@ -37,6 +39,7 @@ import { SavedTaskSetup } from '../components/SavedTaskSetup';
 import { Layers, Map, Plus, RefreshCw, LogOut, Moon, Sun, FolderOpen, Trash2, Square, SlidersHorizontal, ChartNoAxesColumnIncreasing, X } from "lucide-vue-next";
 import './live.css';
 const BuildingScene = defineAsyncComponent(() => import('../components/BuildingScene'));
+const CityMapPreview=defineAsyncComponent(()=>import('../components/CityMapPreview').then(module=>module.CityMapPreview));
 const taskNames: Record<string, string> = { RADIO_MAP: '无线覆盖', FLEET_PLAN: '航线规划', VALIDATE_SCENE: '区域校验' };
 const message = (e: unknown) => e instanceof Error ? e.message : '操作失败';
 const Feedback = defineComponent((props: {
@@ -158,6 +161,8 @@ const ProjectWorkbench = defineComponent((props: {
     const recordKind=shallowRef(''),recordState=shallowRef(''),recordPage=shallowRef(1),recordPageSize=12;
     const regionSection=shallowRef<'overview'|'files'>('overview');
     const stationSaved=shallowRef<number>(), stationReloadError=shallowRef<unknown>();
+    const pickingStation=shallowRef(false),stationMapAction=shallowRef<StationMapAction|null>(null);
+    const stationDraftMarkers=shallowRef<StationDraftMarker[]>([]);
     const view = shallowRef<'scene' | 'result'>('scene'), setView = (next: typeof view.value | ((previous: typeof view.value) => typeof view.value)) => { view.value = typeof next === "function" ? (next as (previous: typeof view.value) => typeof view.value)(view.value) : next; };
     const quickTarget = shallowRef<{
         id: string;
@@ -167,6 +172,16 @@ const ProjectWorkbench = defineComponent((props: {
     const mode=computed(()=>jobId.value?'result':'browse');
     const sceneJson = shallowRef(''), setSceneJson = (next: typeof sceneJson.value | ((previous: typeof sceneJson.value) => typeof sceneJson.value)) => { sceneJson.value = typeof next === "function" ? (next as (previous: typeof sceneJson.value) => typeof sceneJson.value)(sceneJson.value) : next; };
     const importOpen = shallowRef(false), setImportOpen = (next: typeof importOpen.value | ((previous: typeof importOpen.value) => typeof importOpen.value)) => { importOpen.value = typeof next === "function" ? (next as (previous: typeof importOpen.value) => typeof importOpen.value)(importOpen.value) : next; };
+    const cityImportAsset=shallowRef('');
+    const cityDrawnRange=shallowRef<GeographicBounds|null>(null),cityPickingRange=shallowRef(false);
+    const importStationMap=shallowRef<ImportStationMap|null>(null),importStationPoint=shallowRef<StationGroundPoint|null>(null);
+    const importStationPicking=shallowRef(false);
+    function setCityImportMap(id:string){
+        cityImportAsset.value=id;cityDrawnRange.value=null;cityPickingRange.value=false;
+        importStationMap.value=null;importStationPoint.value=null;importStationPicking.value=false;
+    }
+    watch(importOpen,open=>{if(!open)setCityImportMap('');},{flush:'sync'});
+    const cityOverview=computed(()=>mode.value==='browse'&&importOpen.value&&contextSection.value==='scene'?cityImportAsset.value:'');
     watchLifecycle(() => setImportOpen(false), () => [scene.value]);
     const initialRegionSelected = shallowRef(false);
     const scenes = reactive(useQuery(computed(() => ({ queryKey: ['live-scenes', props.project], queryFn: ({ signal }: {
@@ -194,6 +209,7 @@ const ProjectWorkbench = defineComponent((props: {
         pinnedVersion.value=undefined;setJobId('');setQuickTarget(null);setView('scene');
         contextSection.value='scene';closeNewCalculation();setImportOpen(false);setSceneJson('');
         stationSaved.value=undefined;stationReloadError.value=undefined;
+        resetStationMap();
     }
     function currentRegion(id:string) {
         clearContext();setScene(id);drawer.value='none';
@@ -253,6 +269,20 @@ const ProjectWorkbench = defineComponent((props: {
             signal: AbortSignal;
         }) => spring<SceneSnapshot>(`${root.value}/scenes/${encodeURIComponent(scene.value)}?version=${version.value}`, { signal }), retry: false }))));
     const latestSceneVersion=computed(()=>Math.max(selected.value?.current_version??0,snapshot.data?.current_version??0));
+    const stationMapEditable=computed(()=>mode.value==='browse'&&!importOpen.value&&contextSection.value==='scene'
+        &&!newCalculation.value&&!!scene.value&&snapshot.data?.id===scene.value&&snapshot.data?.version===latestSceneVersion.value);
+    function resetStationMap(){
+        pickingStation.value=false;stationMapAction.value=null;stationDraftMarkers.value=[];
+    }
+    watch(stationMapEditable,editable=>{if(!editable)resetStationMap();});
+    watch(regionSection,section=>{if(section!=='overview')resetStationMap();});
+    function openStationOnMap(action:StationMapAction) {
+        if(!stationMapEditable.value)return;
+        if(action.kind==='select')pickingStation.value=false;
+        regionSection.value='overview';
+        showSceneSection();
+        stationMapAction.value=action;
+    }
     function updateSceneCache(project:string, saved:SceneSnapshot) {
         cache.setQueryData(['live-scene',project,saved.id,saved.version],saved);
         cache.setQueryData<Page<Scene>>(['live-scenes',project],list=>list&&({
@@ -497,7 +527,7 @@ const ProjectWorkbench = defineComponent((props: {
     </Teleport>
     <aside id="workbench-resources" class="sidebar live-scroll">{props.projectControls}<div class="side-head"><b>项目资源</b><button aria-label="刷新区域与任务" onClick={async () => { void scenes.refetch(); refresh(); }}><RefreshCw size={14}/></button></div>
       <label>仿真区域<select value={scene.value} onChange={(e: any) => { initialRegionSelected.value = true; currentRegion(e.target.value); }}><option value="">选择区域</option>{scenes.data?.rows.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
-      <Feedback error={scenes.error}/><button class="import-trigger" onClick={openImport}><Plus size={15}/> 导入区域</button>
+      <Feedback error={scenes.error}/><button class="import-trigger" onClick={openImport}><Plus size={15}/> 导入地图 / 选择区域</button>
       <button type="button" class="side-section records-toggle" aria-expanded={recordsOpen.value} aria-controls="calculation-records" onClick={()=>{recordsOpen.value=!recordsOpen.value;}}>计算记录 · {jobs.data?records.value.length:'—'}</button>
       <Feedback error={jobs.error || deleteJob.error || cancelRecord.error}/>
       <div id="calculation-records" class="queue" hidden={!recordsOpen.value}>
@@ -529,7 +559,7 @@ const ProjectWorkbench = defineComponent((props: {
     </aside>
     <main class={['center',fleetScene.value&&'center--fleet']}>
       <header class="canvas-toolbar">
-        <div><Map size={16}/><b>{selected.value?.name || '区域工作空间'}</b></div>
+        <div><Map size={16}/><b>{cityOverview.value?'城市地图总览':selected.value?.name || '区域工作空间'}</b></div>
         {mode.value==='result'&&<div class="view-switch" role="group" aria-label="结果视图切换">
           {fleetJob.value&&<><button type="button" aria-pressed={view.value==='scene'} onClick={()=>setView('scene')}>三维回放</button>
           <button type="button" aria-pressed={view.value==='result'} onClick={()=>setView('result')}>二维轨迹</button>
@@ -539,23 +569,35 @@ const ProjectWorkbench = defineComponent((props: {
         </div>}
       </header>
       <section class={['map-panel',outcome&&'map-panel--results']}>
-        {outcome
+        {cityOverview.value
+          ? <Suspense><CityMapPreview key={cityOverview.value} project={props.project} assetId={cityOverview.value}
+              picking={cityPickingRange.value} onDraw={range=>{cityDrawnRange.value=range;cityPickingRange.value=false;}}
+              regionFrame={importStationMap.value?.frame} stationDrafts={importStationMap.value?.markers} pickingStation={importStationPicking.value}
+              onStationPlace={point=>{importStationPoint.value=point;}} onStationCancel={()=>{importStationPicking.value=false;}}
+              onCancelDraw={()=>{cityPickingRange.value=false;}}/></Suspense>
+          : outcome
           ? outcome.state==='SUCCEEDED'&&outcome.kind==='RADIO_MAP'
               ? <RadioResult key={jobId.value} project={props.project} value={result.value} version={version.value} document={resultDocument}
                   initialHeight={quickTarget.value?.id===jobId.value?quickTarget.value?.height:undefined}
-                  buildings={resultDocument?footprints.data:undefined} buildingStatus={buildingStatus} controlsTarget="#result-layer-controls"/>
+                  buildings={resultDocument?footprints.data?.buildings:undefined} buildingStatus={buildingStatus} controlsTarget="#result-layer-controls"/>
               : <JobOutcome key={jobId.value} job={outcome} value={result.value} focusedId={focusedAircraft.value} onFocus={focusAircraft} onReplayTime={updateReplayTime}
-                  bounds={resultDocument?.bounds} buildings={resultDocument?footprints.data:undefined}/>
+                  bounds={resultDocument?.bounds} buildings={resultDocument?footprints.data?.buildings:undefined}/>
           : scene.value&&snapshot.isPending ? <div class="scene-message" role="status">正在加载区域…</div>
           : scene.value&&snapshot.isError ? <div class="scene-message" role="alert">{message(snapshot.error)} <button class="btn secondary" onClick={()=>void snapshot.refetch()}>重试</button></div>
           : scene.value&&snapshot.data ? <Suspense><BuildingScene key={`${props.project}/${scene.value}/${snapshot.data.version}`}
               project={props.project} document={snapshot.data.document} version={snapshot.data.version}
+              regionBoundary={mode.value==='browse'&&!importOpen.value&&!newCalculation.value?true:undefined}
+              pickingStation={stationMapEditable.value&&pickingStation.value}
+              onStationPlace={point=>openStationOnMap({kind:'add',point})}
+              onStationCancel={()=>{pickingStation.value=false;}}
+              onStationSelect={stationMapEditable.value?id=>openStationOnMap({kind:'select',id}):undefined}
+              stationDrafts={stationMapEditable.value?stationDraftMarkers.value:undefined}
               mission={sceneMission} radioOverlay={fleetOverlay.value} flightFraming={fleetFraming.value}
               v-slots={heatmapOpen.value?{tools:renderFleetTools}:undefined}
               fleetResult={fleetScene.value?fleetJob.value?.result:undefined} focusedAircraft={fleetScene.value?focusedAircraft.value:undefined}
               onReplayTime={fleetScene.value?updateReplayTime:undefined} onReplan={canReplan.value?openReplan:undefined}/></Suspense>
           : <div class="map-placeholder"><Map size={24} strokeWidth={1.5} class="empty-map-icon"/><h2>{scene.value?'区域地图尚不可用':'尚未选择仿真区域'}</h2>
-              {(!scene.value||canSubmit.value)&&<button class="btn secondary" onClick={scene.value?openNewCalculation:openImport}>{scene.value?'新建计算':'导入区域'}</button>}</div>}
+              {(!scene.value||canSubmit.value)&&<button class="btn secondary" onClick={scene.value?openNewCalculation:openImport}>{scene.value?'新建计算':'导入地图 / 选择区域'}</button>}</div>}
       </section>
     </main>
     <aside id="workbench-context" class="inspector live-scroll" key={mode.value}>
@@ -620,8 +662,14 @@ const ProjectWorkbench = defineComponent((props: {
       {contextSection.value==='scene'&&<div class="workbench-scene-data">
         {mode.value==='browse'&&importOpen.value
           ? <RegionImport key={scene.value} project={props.project} scene={scene.value} version={selected.value?.current_version}
-              affected={(jobs.data?.rows??[]).filter(j=>j.scene_id===scene.value&&j.scene_version===selected.value?.current_version)}
-              impactState={jobs.isError?'error':jobs.isPending?'loading':'ready'} onRetryImpact={()=>void jobs.refetch()} onClose={()=>setImportOpen(false)}
+              onMapSelected={id=>{if(importOpen.value)setCityImportMap(id);}}
+              drawnRange={cityDrawnRange.value} pickingRange={cityPickingRange.value}
+              onPickRange={active=>{cityPickingRange.value=active;if(active)importStationPicking.value=false;}}
+              currentDocument={snapshot.data?.version===selected.value?.current_version?snapshot.data?.document:undefined}
+              stationPoint={importStationPoint.value} pickingStation={importStationPicking.value}
+              onStationMap={state=>{importStationMap.value=state;}}
+              onPickStation={active=>{importStationPicking.value=active;if(active)cityPickingRange.value=false;}}
+              onClose={()=>setImportOpen(false)}
               onSaved={id=>{if(mode.value==='browse')currentRegion(id);setImportOpen(false);}}/>
           : <>
         {mode.value==='browse'&&<div class="region-subtabs" role="group" aria-label="场景数据面板">
@@ -633,9 +681,12 @@ const ProjectWorkbench = defineComponent((props: {
         {stationSaved.value!==undefined&&<p role="status">基站参数已保存 · v{stationSaved.value}</p>}
         {selected.value&&snapshot.data&&<RegionSummary key={`${scene.value}:${snapshot.data.version}`} project={props.project}
             snapshot={snapshot.data} currentVersion={latestSceneVersion.value} onSaved={onStationSaved}
+            mapEditable={stationMapEditable.value} mapAction={stationMapAction.value} pickingStation={pickingStation.value}
+            onPickStation={active=>{pickingStation.value=active&&stationMapEditable.value;}}
+            onDraftMarkers={markers=>{stationDraftMarkers.value=stationMapEditable.value?markers:[];}}
             onOpenCurrent={()=>void reloadCurrentScene()} onReload={()=>void reloadCurrentScene()}/>}
         {mode.value==='result'&&!snapshot.isError&&!snapshot.data&&<p role="status">{snapshot.isPending?'正在读取任务对应的场景数据…':'此任务的场景数据不可用。'}</p>}
-        {mode.value==='browse'&&!scene.value&&<p>从左侧选择已有区域，或使用「导入区域」新建。</p>}
+        {mode.value==='browse'&&!scene.value&&<p>从左侧选择已有区域，或导入地图后选择一个仿真区域。</p>}
         </>}
         {mode.value==='browse'&&regionSection.value==='files'&&
         <details><summary>高级导入与文件管理</summary><form onSubmit={(e:Event)=>{e.preventDefault();saveScene.mutate();}}>

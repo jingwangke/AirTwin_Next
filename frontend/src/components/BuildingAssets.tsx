@@ -56,7 +56,7 @@ export const BuildingAssets = defineComponent((props: {
             }>(`${root.value}/scenes/${encodeURIComponent(props.scene)}?version=${props.version}`);
             return spring<{
                 version: number;
-            }>(`${root.value}/scenes/${encodeURIComponent(props.scene)}`, { method: 'PUT', body: JSON.stringify({ expectedVersion: props.version, document: { ...snapshot.document, buildingAssetId: asset.id } }) });
+            }>(`${root.value}/scenes/${encodeURIComponent(props.scene)}`, { method: 'PUT', body: JSON.stringify({ expectedVersion: props.version, document: { ...snapshot.document, buildingAssetId: asset.id, cityMapRegion:null } }) });
         }, onSuccess: r => { setNotice(`已保存场景 v${r.version}。旧无线图仍属旧版本，请重新计算。`); void cache.invalidateQueries({ queryKey: ['live-scenes', props.project] }); void cache.invalidateQueries({ queryKey: ['live-scene', props.project] }); } }));
     const remove = reactive(useMutation({ mutationFn: (id: string) => spring(`${root.value}/assets/${encodeURIComponent(id)}`, { method: 'DELETE' }), onSuccess: () => { setNotice('文件已删除'); refresh(); } }));
     const busy = computed(() => upload.isPending || bind.isPending || remove.isPending);

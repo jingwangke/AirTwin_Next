@@ -5,6 +5,30 @@ export type SceneSnapshot = {id:string;version:number;current_version:number;doc
 export type StationPositionField = 'xM'|'yM'|'heightM'
 export type SectorEditField = 'azimuthDeg'|'mechanicalTiltDeg'|'electricalTiltDeg'
 export type StationEdits = Array<Record<StationPositionField,string> & {sectors:Array<Record<SectorEditField,string>>}>
+export type StationGroundPoint = {xM:number;yM:number}
+export type StationDraftMarker = StationGroundPoint & {heightM:number;id:string}
+export type StationMapAction = {kind:'add';point:StationGroundPoint}|{kind:'select';id:string}
+
+export function stationAt(document:SceneDocument, point:StationGroundPoint, preferredId?:string, reservedIds:readonly string[]=[]):SceneDocument['baseStations'][number] {
+  if(document.baseStations.length>=500)throw Error('每个区域最多可保存 500 个基站。')
+  const existing=new Set(document.baseStations.map(station=>station.id.toLowerCase()))
+  const reserved=new Set(reservedIds.map(id=>id.toLowerCase()))
+  let number=1
+  while(existing.has(`bs${number}`)||reserved.has(`bs${number}`))number++
+  const id=preferredId&&!existing.has(preferredId.toLowerCase())?preferredId:`BS${number}`
+  // A radio scene must share frequency, bandwidth, pattern and port count.
+  // Keep those settings compatible with locally configured stations.
+  const reference=document.baseStations[0]?.sectors[0]
+  const sector:SceneSector={
+    id:'S1',pattern:reference?.pattern??'SECTOR',
+    azimuthDeg:0,mechanicalTiltDeg:0,electricalTiltDeg:0,
+    txPowerDbm:reference?.txPowerDbm??43,antennaGainDbi:reference?.antennaGainDbi??17,
+    frequencyMhz:reference?.frequencyMhz??3500,bandwidthMhz:reference?.bandwidthMhz??100,txPorts:reference?.txPorts??8,
+  }
+  const coordinate=(value:number,max:number)=>Math.max(0,Math.min(max,Math.round(value*1000)/1000))
+  return {id,name:id,xM:coordinate(point.xM,document.bounds.widthM),yM:coordinate(point.yM,document.bounds.lengthM),
+    heightM:Math.min(30,document.bounds.maxAltitudeM),sectors:[sector]}
+}
 
 export function stationEdits(document:SceneDocument):StationEdits {
   return document.baseStations.map(station=>({
@@ -24,6 +48,15 @@ function numberInRange(raw:string, min:number, max:number, label:string, exclude
   if(!raw.trim()||!Number.isFinite(value)||value<min||(excludeMax?value>=max:value>max))
     throw new Error(`${label}须在 ${min} 至 ${max}${excludeMax?'（不含）':''}之间。`)
   return value
+}
+
+export function stationDraftMarker(document:SceneDocument, edits:StationEdits, id:string):StationDraftMarker|null {
+  const index=document.baseStations.findIndex(station=>station.id===id), input=edits[index]
+  if(!input)return null
+  try{
+    return {id,xM:numberInRange(input.xM,0,document.bounds.widthM,'X'),
+      yM:numberInRange(input.yM,0,document.bounds.lengthM,'Y'),heightM:numberInRange(input.heightM,0,document.bounds.maxAltitudeM,'Z')}
+  }catch{return null}
 }
 
 export function applyStationEdits(document:SceneDocument, edits:StationEdits) {

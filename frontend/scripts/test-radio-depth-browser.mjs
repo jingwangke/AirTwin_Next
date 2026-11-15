@@ -2,7 +2,7 @@
 // Run: node scripts/test-radio-depth-browser.mjs <chrome-or-edge-path>
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { mkdtemp, realpath, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, realpath, rm } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
@@ -10,12 +10,17 @@ import { build } from 'vite'
 
 const executable=process.argv[2]
 assert.ok(executable,'Pass the Chromium executable path')
+const cityMapArchive=process.argv[3]?await readFile(process.argv[3]):null
+let cityMapRequests=0
 const entry='virtual:airtwin-radio-depth-test'
 const source=`
   import * as THREE from 'three'
+  import { Line2 } from 'three/addons/lines/Line2.js'
   import { createApp, h, nextTick, ref, shallowRef } from 'vue'
   import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query'
   import BuildingScene from '/src/components/BuildingScene.tsx'
+  import { CityMapPreview } from '/src/components/CityMapPreview.tsx'
+  import { regionFrame } from '/src/api/cityMapRegion.ts'
   import { RadioOverlay } from '/src/components/RadioOverlay.tsx'
   import { RADIO_SLICE_LIFT_M } from '/src/api/radioSliceGrid.ts'
   import { radioDepthRange } from '/src/api/radioCameraDepth.ts'
@@ -79,7 +84,102 @@ const source=`
     }
     app.unmount();renderer.dispose()
     await checkCampus()
+    if(${!!cityMapArchive})await checkCityOverview()
     report(failures)
+  }
+  async function checkCityOverview(){
+    const nativeFrame=window.requestAnimationFrame,nativeCancel=window.cancelAnimationFrame
+    window.requestAnimationFrame=callback=>setTimeout(()=>callback(performance.now()),16)
+    window.cancelAnimationFrame=id=>clearTimeout(id)
+    const mount=document.createElement('div')
+    document.body.appendChild(mount)
+    const drawn=new Set()
+    const before=THREE.Mesh.prototype.onBeforeRender
+    const beforeLine=Line2.prototype.onBeforeRender
+    let boundary
+    Line2.prototype.onBeforeRender=function(renderer,scene,camera,geometry,...rest){
+      if(this.parent?.name==='simulation-region-boundary'&&this.material.linewidth===2){
+        const start=geometry.getAttribute('instanceStart')
+        const corners=Array.from({length:start.count},(_,i)=>new THREE.Vector3().fromBufferAttribute(start,i))
+        boundary={corners,screen:corners.map(point=>point.clone().project(camera))}
+      }
+      return beforeLine.call(this,renderer,scene,camera,geometry,...rest)
+    }
+    THREE.Mesh.prototype.onBeforeRender=function(...args){
+      if(this.material?.isMeshLambertMaterial&&this.geometry.attributes.position?.count>100)drawn.add(this.id)
+      return before.apply(this,args)
+    }
+    const picking=ref(false),pickStation=ref(false),selectedFrame=shallowRef(),stationDrafts=shallowRef([])
+    let range
+    const placed=[]
+    const app=createApp({render:()=>h(CityMapPreview,{project:'fixture',assetId:'guangzhou',picking:picking.value,onDraw:value=>{range=value;},
+      pickingStation:pickStation.value,regionFrame:selectedFrame.value,stationDrafts:stationDrafts.value,onStationPlace:point=>{placed.push(point);}})})
+    app.use(VueQueryPlugin,{queryClient:new QueryClient()})
+    try {
+      app.mount(mount)
+      for(let i=0;i<55&&drawn.size<20;i++)
+        await new Promise(resolve=>requestAnimationFrame(resolve))
+      if(drawn.size<20||!mount.querySelector('.campus-context-credit')||mount.querySelector('.station-label'))
+        throw Error('City overview did not draw the imported map independently of a simulation region and stations: '+drawn.size)
+      if(mount.textContent.includes('尚未关联建筑文件'))throw Error('City overview must not report an unlinked building')
+      if(boundary)throw Error('A city preview without a selected frame must not draw an outline')
+      picking.value=true
+      await nextTick()
+      const box=mount.querySelector('.city-region-picking')
+      const canvasElement=mount.querySelector('canvas'),canvas=canvasElement.getBoundingClientRect()
+      if(!box)throw Error('Region selection overlay not mounted')
+      box.setPointerCapture=()=>{}
+      const pointer=(target,event,x,y,buttons)=>target.dispatchEvent(new PointerEvent(event,{
+        isPrimary:true,pointerId:5,pointerType:'mouse',button:0,buttons,
+        clientX:canvas.left+canvas.width*x,clientY:canvas.top+canvas.height*y,bubbles:true,
+      }))
+      pointer(box,'pointerdown',.40,.45,1);pointer(box,'pointermove',.56,.69,1);pointer(box,'pointerup',.56,.69,0)
+      if(!range||!(range.west<range.east&&range.south<range.north)||range.west<113.28||range.east>113.39)
+        throw Error('Drag must produce a nonempty geographic region inside the imported map')
+      const frame=regionFrame(range)
+      picking.value=false;pickStation.value=true;selectedFrame.value=frame
+      await nextTick()
+      const pointOverlay=mount.querySelector('.station-position-picking')
+      if(!pointOverlay||mount.querySelector('.city-region-picking'))throw Error('The city preview did not switch from box selection to station selection')
+      pointOverlay.setPointerCapture=()=>{}
+      // The start of the rectangle is a corner in the same local frame.
+      pointer(pointOverlay,'pointerdown',.40,.45,1);pointer(pointOverlay,'pointerup',.40,.45,0)
+      pointer(pointOverlay,'pointerdown',.56,.69,1);pointer(pointOverlay,'pointerup',.56,.69,0)
+      const nearEdge=(value,max)=>Math.min(Math.abs(value),Math.abs(max-value))<.001
+      if(placed.length!==2||placed.some(station=>!nearEdge(station.xM,frame.widthM)||!nearEdge(station.yM,frame.lengthM)))
+        throw Error('Consecutive city preview hits must be projected into the same selected region coordinate frame')
+      stationDrafts.value=placed.map((station,i)=>({...station,id:'BS'+(i+1),heightM:30}))
+      pickStation.value=false
+      await nextTick()
+      if(mount.querySelector('.station-position-picking'))throw Error('The city preview remained in station selection mode')
+      const draftLabels=()=>Array.from(mount.querySelectorAll('.station-label--draft'),label=>label.textContent).join(',')
+      const draw=async()=>{await nextTick();await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))}
+      await draw()
+      if(draftLabels()!=='BS1,BS2')throw Error('Both unsaved station labels must be drawn')
+      if(!boundary||boundary.corners.length!==4)throw Error('A selected range must show four persistent edges after box selection')
+      const original=boundary
+      boundary=undefined
+      canvasElement.dispatchEvent(new WheelEvent('wheel',{deltaY:-70,clientX:canvas.left+canvas.width/2,clientY:canvas.top+canvas.height/2,bubbles:true,cancelable:true}))
+      await draw()
+      if(!boundary||!boundary.corners[0].equals(original.corners[0])||boundary.screen[0].distanceTo(original.screen[0])<.0001)
+        throw Error('The selected boundary must move with the camera and stay fixed on the map')
+      boundary=undefined;selectedFrame.value={...frame,widthM:frame.widthM/2}
+      await draw()
+      if(!boundary||mount.querySelector('canvas')!==canvasElement||!boundary.corners[0].equals(original.corners[0])||
+         Math.abs((boundary.corners[1].x-boundary.corners[0].x)*2-(original.corners[1].x-original.corners[0].x))>.01)
+        throw Error('Changing the selected frame must resize its outline without resetting the map')
+      stationDrafts.value=stationDrafts.value.slice(1)
+      await draw()
+      if(draftLabels()!=='BS2')throw Error('Removing a draft station must only remove its own marker')
+      boundary=undefined;selectedFrame.value=undefined
+      await draw()
+      if(boundary)throw Error('A deselected range must remove its outline')
+    } finally {
+      THREE.Mesh.prototype.onBeforeRender=before
+      Line2.prototype.onBeforeRender=beforeLine
+      app.unmount();mount.remove()
+      window.requestAnimationFrame=nativeFrame;window.cancelAnimationFrame=nativeCancel
+    }
   }
   async function checkCampus(){
     const check=(condition,error)=>{if(!condition)throw Error(error)}
@@ -92,14 +192,17 @@ const source=`
     const bounds={widthM:1000,lengthM:1200,maxAltitudeM:200,originLongitude:113.326,originLatitude:23.137}
     const scene={name:'Fixture',bounds,buildingAssetId:'campus',baseStations:[{id:'BS1',name:'BS1',xM:580,yM:500,heightM:30,sectors:[]}]}
     const client=new QueryClient()
-    client.setQueryData(['building-geometry','fixture','campus',1,undefined,bounds],[
+    client.setQueryData(['building-geometry','fixture','campus',undefined,1,undefined,bounds],{map:null,buildings:[
       {height:90,rings:[[[450,450],[550,450],[550,550],[450,550],[450,450]]]},
-    ])
+    ]})
     const fleet=shallowRef()
     const overlay=shallowRef()
     const framing=shallowRef()
+    const pickingStation=ref(false)
+    const stationSelections=[],stationPlacements=[]
     const app=createApp({render:()=>h(BuildingScene,{project:'fixture',document:scene,version:1,fleetResult:fleet.value,
-      radioOverlay:overlay.value,flightFraming:framing.value})})
+      radioOverlay:overlay.value,flightFraming:framing.value,pickingStation:pickingStation.value,
+      onStationSelect:id=>stationSelections.push(id),onStationPlace:point=>stationPlacements.push(point)})})
     app.use(VueQueryPlugin,{queryClient:client})
     app.mount(mount)
     const frame=async()=>{await nextTick();await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))}
@@ -159,6 +262,21 @@ const source=`
       const wheel=new WheelEvent('wheel',{deltaY:-90,bubbles:true,cancelable:true})
       canvas.dispatchEvent(wheel);await frame()
       check(wheel.defaultPrevented&&position!==before()[0]&&closeEnough(angle,before()[1]),'Wheel zoom should stay centered and prevent page scrolling')
+      station.click()
+      check(stationSelections[0]==='BS1','Existing station label should select the station editor')
+      pickingStation.value=true;await frame()
+      const pick=mount.querySelector('.station-position-picking')
+      check(pick,'Station point picker must mount')
+      pick.setPointerCapture=()=>{}
+      const area=canvas.getBoundingClientRect()
+      const place=(event,dx,buttons)=>pick.dispatchEvent(new PointerEvent(event,{pointerId:10,isPrimary:true,pointerType:'mouse',
+        button:0,buttons,clientX:area.left+area.width*.5+dx,clientY:area.top+area.height*.5,bubbles:true}))
+      place('pointerdown',0,1);place('pointerup',35,0)
+      check(!stationPlacements.length,'A swipe is not a station placement')
+      place('pointerdown',0,1);place('pointerup',0,0)
+      const point=stationPlacements[0]
+      check(point&&point.xM>0&&point.xM<bounds.widthM&&point.yM>0&&point.yM<bounds.lengthM,'Ground click must report in-bounds ENU coordinates')
+      pickingStation.value=false;await frame()
       fleet.value={paths:[{uavId:'UAV1',points:[[500,500,70],[600,600,70]],timesSeconds:[0,10]}]}
       await frame()
       check(overview.getAttribute('aria-pressed')==='true','Opening a fleet result should restore the overview preset')
@@ -239,6 +357,10 @@ const main=buildResult.output.find(item=>item.type==='chunk'&&item.isEntry)
 assert.ok(main)
 const server=createServer((req,res)=>{
   const path=(req.url??'').slice(1)
+  if(cityMapArchive&&path==='spring/airtwin/projects/fixture/assets/guangzhou/content'){
+    cityMapRequests++
+    res.setHeader('Content-Type','application/octet-stream');res.end(cityMapArchive);return
+  }
   if(!path){res.setHeader('Content-Type','text/html; charset=utf-8');res.end(`<!doctype html><style>.building-map-stage{position:relative;width:900px;height:600px}.building-canvas{position:absolute;inset:0}</style><body><script type="module" src="/${main.fileName}"></script></body>`);return}
   if(!files.has(path)){res.writeHead(404).end();return}
   res.setHeader('Content-Type','text/javascript');res.end(files.get(path))
@@ -259,6 +381,11 @@ try{
   assert.deepEqual(JSON.parse(result),[])
   console.log('Radio slice depth passed 84 camera/opacity/grid combinations with real WebGL readback.')
   console.log('Campus navigation, fleet playback and planning heatmap/route composition passed in Chromium.')
+  console.log('Station labels and ground position picking passed in Chromium.')
+  if(cityMapArchive){
+    assert.equal(cityMapRequests,1)
+    console.log('City overview, persistent selected-region outline, and station placement passed in Chromium.')
+  }
 }finally{
   server.close()
   if(dirname(profile)===temporaryRoot&&basename(profile).startsWith('airtwin-radio-depth-'))

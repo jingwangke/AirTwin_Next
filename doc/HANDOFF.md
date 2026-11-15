@@ -54,20 +54,19 @@ git rev-parse --short HEAD
 
 ### 2.2 解压示例资料
 
-获取 `AirTwin-Next-Example-Data.zip`。建议解压到源码仓库之外。以下命令假设 ZIP 保存在 Windows 下载目录：
+获取 `AirTwin-Next-CityMap-Examples-v2.zip`。建议解压到源码仓库之外。以下命令假设 ZIP 保存在 Windows 下载目录：
 
 ```powershell
 $data = Join-Path $HOME 'AirTwin-Example-Data'
-Expand-Archive -LiteralPath (Join-Path $HOME 'Downloads\AirTwin-Next-Example-Data.zip') -DestinationPath $data
+Expand-Archive -LiteralPath (Join-Path $HOME 'Downloads\AirTwin-Next-CityMap-Examples-v2.zip') -DestinationPath $data
 Get-ChildItem -LiteralPath $data
 ```
 
 | 位置 | 内容 |
 | --- | --- |
 | 根目录 | 本手册 `HANDOFF.md`、校验清单 `SHA256SUMS.txt` |
-| `01-场景导入/` | 当前项目实际导入的建筑 GeoJSON 和基站 XLSX |
-| `02-广州背景/` | `guangzhou-context/manifest.json`、30 个建筑瓦片和数据来源说明 |
-| `03-任务示例/` | 完整巡检任务、独立巡检点、禁飞区和重规划区域 JSON |
+| `01-地图与基站/` | 广州城市地图 ZIP 与五山校区原始基站 Excel |
+| `02-任务示例/` | 完整巡检任务、独立巡检点、禁飞区和重规划区域 JSON |
 
 ## 3. 启动系统与登录
 
@@ -109,42 +108,32 @@ npm.cmd run dev
 
 初始密码在首次启动时写入数据库，后续启动不会覆盖已修改的密码。源码与示例包不包含统一明文密码。不要向 GitHub 提交 `.env`、密码或登录令牌。
 
-## 4. 安装广州外围建筑背景
+## 4. 导入广州地图并选择仿真区域
 
-在项目根目录执行。如资料包解压到其他位置，修改 `$data`。目标目录已有数据时，应先确认版本，不得叠加复制。
+`01-地图与基站/` 中提供以下文件：
 
-```powershell
-$data = Join-Path $HOME 'AirTwin-Example-Data'
-$source = Join-Path $data '02-广州背景\guangzhou-context'
-$target = '.\frontend\public\models\guangzhou-context'
-if (-not (Test-Path -LiteralPath (Join-Path $source 'manifest.json'))) {
-    throw '未找到背景瓦片清单，请核对资料包解压路径。'
-}
-if (Test-Path -LiteralPath $target) {
-    throw '目标目录已存在，请先核对现有缓存版本。'
-}
-Copy-Item -LiteralPath $source -Destination $target -Recurse
-Test-Path -LiteralPath (Join-Path $target 'manifest.json')
-(Get-ChildItem -LiteralPath (Join-Path $target 'tiles') -Filter '*.bin' -File).Count
-```
+| 文件 | 用途 |
+| --- | --- |
+| `AirTwin-Guangzhou-City-Map.zip` | 城市地图包，含五山校区仿真建筑原件、广州五山周边的 30 个背景瓦片及完整坐标信息。直接上传 ZIP，不需解压或复制瓦片。 |
+| `五山校区_7站21扇区_基准工参.xlsx` | 五山校区原始基站工参，7 个基站、21 个扇区。仅作为基站数据导入。 |
 
-最后两条应分别输出 `True` 和 `30`。打开五山校区后，画面左下角应出现「城市背景：GlobalBuildingAtlas」。也可访问 `http://localhost:5173/models/guangzhou-context/manifest.json`，确认返回 JSON。
+1. 登录后创建或选择项目，选择左栏「导入地图 / 选择区域」。
+2. 在「城市地图」点击「选择并导入地图」，选择 `AirTwin-Guangzhou-City-Map.zip`。选中文件后自动上传，导入成功后中间显示整张地图，不需要先设置仿真区域或基站。已导入的地图可在「项目地图」直接选用。
+3. 「范围来源」默认是 **整张地图**。可点击「在地图上框选」后在三维地图上拖出矩形，或选择「导入范围」上传 WGS84 矩形 JSON/GeoJSON（[范围示例](examples/广州-仿真范围示例.json)）。截图中的五山校区是可选预设，并非必选项。
+4. 点击「保存仿真区域」即可保存；基站文件可留空，之后可从「场景数据 → 导入基站」补充。没有基站也可运行区域数据校验；无线覆盖、多机航迹规划需先导入区域内的基站。
+5. 若要使用资料包里的五山校区基站、巡检点和禁飞区示例，在「地图包预设」选择 **五山校区**，可同时导入原始基站 XLSX。保存后范围约 **2471 × 3071 m**，应显示 **7 个基站**。
 
-瓦片仅用于绘制五山校区周边建筑，不是广州全市底图，也不参与无线覆盖或航线规划。**不得在「导入区域」上传瓦片。** 来源与许可见资料包内 `02-广州背景/GUANGZHOU_CONTEXT_NOTICE.md` 及 [GlobalBuildingAtlas 数据说明](https://github.com/zhu-xlab/GlobalBuildingAtlas)。资料包含原始工参与受许可约束的地图数据，只应在获准范围内分发，不应直接提交到公开仓库。
+如果已有五山校区且需要保留当前基站，勾选「更新当前区域，保留历史计算」，选择同一仿真区域，基站文件可留空。当原点及范围一致时会沿用当前参数并保存为新版本；旧版本及已有计算结果不覆盖。历史结果仍按其场景版本展示，新版本需重新计算。
 
-## 5. 导入五山校区场景
+## 5. 地图范围、坐标及兼容性
 
-选择 `01-场景导入/` 下的两个文件。两份原件均从当前项目导出，并已核对 SHA-256。
+- 地图使用 WGS84 经纬度，通过所选区域的原点转换为东、北、高方向的局部米制坐标。五山校区保留原有原点和范围，现有巡检点、禁飞区及基站工参与之兼容。
+- 本地图包仅覆盖五山周边，非广州全市。整图或自定义范围的建筑由瓦片 LoD1 屋顶提取并裁切；未覆盖的地带不能据此判断没有障碍。整图尺度计算受网格和建筑数量限制，可适当增大网格间距或缩小范围。
+- 范围文件接受 `{"bbox":[西经度,南纬度,东经度,北纬度]}`（实际填十进制度数）或四条边平行经纬线的矩形 GeoJSON。宽、长各至少 10 米，且范围需在地图包覆盖内。自定义区域的坐标原点不同，不应直接复用为五山预设准备的局部坐标文件。
+- 新建的城市地图场景不依赖前端静态瓦片目录。历史场景仍兼容独立 GeoJSON 和先前的静态背景缓存，地图包不会自动改写旧场景。
+- 背景来源为 [GlobalBuildingAtlas](https://github.com/zhu-xlab/GlobalBuildingAtlas)，许可信息见地图 ZIP 内的 `NOTICE.md`。原始基站工参与地图数据仅应在获准的范围内分发。
 
-| 文件 | 导入入口 | 内容 |
-| --- | --- | --- |
-| `SCUT_Wushan_Campus_and_Surroundings_WGS84.geojson` | 导入区域 → 建筑数据 → 建筑文件 | WGS84 建筑轮廓，建筑高度字段为 `Height`，单位为米；用于三维展示、无线计算和避障。 |
-| `五山校区_7站21扇区_基准工参.xlsx` | 导入区域 → 基站数据 → 基站文件 | 7 个基站、21 个扇区，含位置、高度、方位角、机械下倾、电下倾、功率和频率。 |
-
-1. 登录后在左栏选择「新建项目」，创建并选中项目。
-2. 选择「导入区域」，区域名称填写 **五山校区**，分别选择建筑和基站文件。如需显式指定建筑高度字段，在「解析选项」输入 `Height`。
-3. 选择「上传并预览」，核对区域约 **2471 × 3071 m**、基站 **7 个**。展开「检查基站与扇区参数」核对数据，随后选择「下一步 → 确认并保存」。
-4. 在「仿真区域」下拉框选择五山校区。首次导入生成 `v1`。源基站 Excel 不包含后来在界面中修改并保存到后续版本的参数。
+导入城市地图选区时，或在当前区域的「场景数据 → 基站数据」中，点击「地图点选新增」可在地图上连续添加多个基站，点完后点击「完成点选」。每个基站的局部 X/Y 坐标、高度，以及方向性扇区的方位角、机械下倾角和电子下倾角都可单独修改；待保存基站也可单独移除。导入时随仿真区域一并保存。编辑已保存区域时，保存生成新的区域版本，不修改旧版本及其计算结果；点击地图上已有的基站可直接打开对应编辑项。
 
 ## 6. 运行仿真示例
 
@@ -156,7 +145,7 @@ Test-Path -LiteralPath (Join-Path $target 'manifest.json')
 
 ### 6.2 多机巡检
 
-`03-任务示例/` 内各文件的入口及用途如下：
+`02-任务示例/` 内各文件的入口及用途如下：
 
 | 文件 | 导入入口 | 用途 |
 | --- | --- | --- |
@@ -201,7 +190,7 @@ docker compose -f compose.yml -f compose.radio.yml stop
 | 验证码未显示 | 确认健康接口返回 `up`，API 与 Redis 均在运行。 |
 | 密码不匹配 | 新装使用本机初始密码；恢复快照使用源环境对应密码。 |
 | 无线计算无法启动 | 检查是否启用无线模式、Worker 日志和 Docker 可用内存。 |
-| 外围建筑未显示 | 检查清单地址、瓦片数量和目录是否存在多层同名文件夹。 |
+| 外围建筑未显示 | 确认当前场景关联城市地图 ZIP；历史场景则需检查旧版静态瓦片目录。 |
 | 计算记录为空 | 新装不会带入历史结果，应提交示例计算或恢复已有快照。 |
 
 ## 附录：按原样恢复现有场景和历史结果
@@ -239,4 +228,4 @@ docker compose -p $project -f compose.yml -f compose.radio.yml up -d --build
 if ($LASTEXITCODE -ne 0) { throw '恢复后的后端启动失败。' }
 ```
 
-恢复后按第 3.2 节启动前端、按第 4 节安装背景。使用 `admin` 及快照对应的原密码登录；本机生成的初始密码不会覆盖快照账号。后续管理该环境时，应始终指定 `-p airtwin-handoff -f compose.yml -f compose.radio.yml`。临时恢复演练脚本 `test-fresh-install.ps1 -BackupPath ...` 在结束时会清理其测试环境，不用于保留工作台数据。
+恢复后按第 3.2 节启动前端。城市地图资产会随数据库快照恢复；旧版静态背景不在数据库快照中。使用 `admin` 及快照对应的原密码登录；本机生成的初始密码不会覆盖快照账号。后续管理该环境时，应始终指定 `-p airtwin-handoff -f compose.yml -f compose.radio.yml`。临时恢复演练脚本 `test-fresh-install.ps1 -BackupPath ...` 在结束时会清理其测试环境，不用于保留工作台数据。
