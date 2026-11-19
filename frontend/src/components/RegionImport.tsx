@@ -4,7 +4,7 @@ import { MapPinPlus } from 'lucide-vue-next';
 import { FilePicker } from './FilePicker';
 import { pid, spring, type Page } from '../api/spring';
 import type { SceneDocument } from '../api/buildingGeometry';
-import type { CityMapInfo } from '../api/cityMapArchive';
+import { CITY_MAP_UPLOAD_BYTES, type CityMapInfo } from '../api/cityMapArchive';
 import { CITY_MAP_BOUNDS, containsRegion, parseRegionFile, regionFrame, type GeographicBounds } from '../api/cityMapRegion';
 import { applyStationEdits, stationAt, stationDraftMarker, stationEdits, type StationDraftMarker, type StationEdits, type StationGroundPoint } from '../api/sceneStationEdit';
 
@@ -83,8 +83,9 @@ export const RegionImport = defineComponent((props: {
     const chosenRegion=computed(()=>cityInfo.data?.regions.find(region=>region.id===mapRegion.value));
     const reuseStations=computed(()=>mapMode.value==='city'&&replacing.value);
     const availableFrame=computed(()=>scope.value==='whole'?cityInfo.data?.extent:range.value);
-    const validFrame=computed(()=>!!cityInfo.data?.extent&&!!availableFrame.value&&containsRegion(cityInfo.data.extent,availableFrame.value));
     const selectedMeters=computed(()=>availableFrame.value?regionFrame(availableFrame.value):null);
+    const overSceneLimit=computed(()=>!!selectedMeters.value&&(selectedMeters.value.widthM>100_000||selectedMeters.value.lengthM>100_000));
+    const validFrame=computed(()=>!!cityInfo.data?.extent&&!!availableFrame.value&&!overSceneLimit.value&&containsRegion(cityInfo.data.extent,availableFrame.value));
     const presetFrame=reactive(useQuery(computed(()=>{
         const id=mapId.value, region=chosenRegion.value?.id, projectPath=root.value;
         return {queryKey:['city-map-region-frame',props.project,id,region],
@@ -171,11 +172,12 @@ export const RegionImport = defineComponent((props: {
         }
     }
     async function upload(file:File,kind:string):Promise<Asset> {
-        if(file.size<1||file.size>5_000_000)throw Error('单个文件必须为 1–5,000,000 字节');
+        const city=kind==='CITY_MAP_ZIP';
+        if(file.size<1||file.size>(city?CITY_MAP_UPLOAD_BYTES:5_000_000))throw Error(city?'城市地图 ZIP 最大 350 MB':'单个文件必须为 1–5,000,000 字节');
         const body=new FormData();
         body.append('kind',kind);
         body.append('file',file);
-        return spring<Asset>(root.value+'/assets',{method:'POST',body});
+        return spring<Asset>(root.value+'/assets',{method:'POST',body,timeoutMs:city?600_000:undefined});
     }
     const mapUpload=reactive(useMutation({
         mutationFn:(file:File)=>upload(file,'CITY_MAP_ZIP'),
@@ -269,7 +271,7 @@ export const RegionImport = defineComponent((props: {
             </div>
             {mapMode.value==='city'?<>
                 <div class="field-section-title">城市地图</div>
-                <FilePicker label="城市地图包" hint="AirTwin 地图 ZIP · 选中文件后立即导入" accept=".zip" file={null}
+                <FilePicker label="城市地图包" hint="AirTwin 地图或原版广州全景 ZIP · 最大 350 MB" accept=".zip" file={null}
                     actionText={mapUpload.isPending?'正在导入地图…':mapId.value?'导入其他地图':'选择并导入地图'}
                     resetAfterChange onChange={uploadMap}/>
                 {(mapId.value||files.data?.rows.some(a=>a.kind==='CITY_MAP_ZIP'))&&<label>项目地图
@@ -297,6 +299,7 @@ export const RegionImport = defineComponent((props: {
                 {cityInfo.data&&<FilePicker label="导入范围" hint="WGS84 矩形 · JSON 或 GeoJSON" accept=".json,.geojson" file={null}
                     actionText="选择范围文件" resetAfterChange onChange={file=>void importRange(file)}/>}
                 {scope.value!=='preset'&&selectedMeters.value&&<small>{importedRange.value===range.value&&scope.value==='custom'?'导入范围 · ':''}{Math.round(selectedMeters.value.widthM)} × {Math.round(selectedMeters.value.lengthM)} 米</small>}
+                {scope.value!=='preset'&&overSceneLimit.value&&<small>已可浏览全景。请框选或导入较小的仿真范围，再保存区域并计算。</small>}
                 {regionError.value&&<p role="alert" class="live-error">{regionError.value}</p>}
                 <label>区域名称（可选）<input value={name.value} maxlength={100} placeholder={chosenRegion.value?.name??'留空时自动命名'}
                     onInput={(e:Event)=>{name.value=(e.target as HTMLInputElement).value;save.reset();}}/></label>

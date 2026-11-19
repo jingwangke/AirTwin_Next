@@ -107,6 +107,7 @@ public class SecurityConfig
                 requests.requestMatchers("/login", "/register", "/captchaImage", "/health/live").permitAll()
                     // WorkerController performs a separate constant-time machine-secret check.
                     .requestMatchers("/internal/worker/**").permitAll()
+                    .requestMatchers("/internal/agent/**").permitAll()
                     // 静态资源，可匿名访问
                     .requestMatchers(HttpMethod.GET, "/", "/*.html", "/**.html", "/**.css", "/**.js").permitAll()
                     // 除上面外的所有请求全部需要鉴权认证

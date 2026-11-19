@@ -1,10 +1,12 @@
 import { AppDialog, confirmDialog } from '../components/AppDialog';
+import { DroneCompanion } from '../components/DroneCompanion';
 import { defineComponent, shallowRef, computed, reactive, defineAsyncComponent, Suspense, Teleport, provide, watch, type VNodeChild } from 'vue';
 import { liveDarkKey } from '../composables/liveTheme';
 import { watchLifecycle } from '../composables/lifecycle';
 import { useMutation, useQuery, useQueryClient } from "@tanstack/vue-query";
 import { spring, login, logout, pid, active, states, type Captcha, type Job, type Page, type Project, type Scene } from '../api/spring';
 import { groupJobRecords, jobVersionLabel, recordIdOf } from '../api/jobRecords';
+import { initialProject, initialCalculation, rememberCalculation } from '../api/workbenchHistory';
 import type { GeographicBounds } from '../api/cityMapRegion';
 import type { StationDraftMarker, StationGroundPoint, StationMapAction } from '../api/sceneStationEdit';
 import { formatJobTime } from '../api/jobTime';
@@ -39,6 +41,7 @@ import { SavedTaskSetup } from '../components/SavedTaskSetup';
 import { Layers, Map, Plus, RefreshCw, LogOut, Moon, Sun, FolderOpen, Trash2, Square, SlidersHorizontal, ChartNoAxesColumnIncreasing, X } from "lucide-vue-next";
 import './live.css';
 const BuildingScene = defineAsyncComponent(() => import('../components/BuildingScene'));
+const AgentPanel = defineAsyncComponent(() => import('../components/AgentPanel').then(module=>module.AgentPanel));
 const CityMapPreview=defineAsyncComponent(()=>import('../components/CityMapPreview').then(module=>module.CityMapPreview));
 const taskNames: Record<string, string> = { RADIO_MAP: '无线覆盖', FLEET_PLAN: '航线规划', VALIDATE_SCENE: '区域校验' };
 const message = (e: unknown) => e instanceof Error ? e.message : '操作失败';
@@ -92,7 +95,7 @@ const LiveWorkspace = defineComponent((props: {}, { slots }) => {
         }) => spring<Page<Project>>('/airtwin/projects?size=100', { signal }), retry: false }))));
     watchLifecycle(() => {
         if (projects.data && !project.value && projects.data.rows.length)
-            setProject(projects.data.rows[0].id);
+            setProject(initialProject(projects.data.rows)!);
     }, () => [projects.data, project.value]);
     const create = reactive(useMutation({ mutationFn: () => {
             if (!name.value.trim())
@@ -129,7 +132,7 @@ const LiveWorkspace = defineComponent((props: {}, { slots }) => {
     <header class="topbar"><div class="brand"><Layers size={25}/><b class="brand-name">AirTwin</b><span class="brand-caption">低空数字孪生系统</span></div>
       <div id="workbench-header" class="workbench-header">{!project.value&&<span class="top-status">{projects.isPending?'正在加载项目…':'未选择项目'}</span>}</div>
       <button class="btn secondary" aria-label="退出登录" disabled={signout.isPending} onClick={async () => signout.mutate()}><LogOut size={15}/><span>退出</span></button></header>
-    {project.value ? <ProjectWorkbench key={project.value} project={project.value} projectName={projects.data?.rows.find(p=>p.id===project.value)?.name ?? '项目'} projectControls={projectControls.value} grants={grants.isError?undefined:grants.data}/> : <div class="workspace"><aside class="sidebar live-scroll">{projectControls.value}<div class="side-section">项目资源</div><p>项目创建后，可导入区域并查看计算记录。</p></aside><main class="center"><header class="canvas-toolbar"><Map size={16}/> 区域工作空间</header><section class="map-panel"><div class="map-placeholder"><FolderOpen size={28}/><h2>{projects.isPending ? '正在加载工作台' : projects.isError ? '项目列表暂时不可用' : '工作台已就绪'}</h2><p>{projects.isPending ? '正在读取已有项目。' : projects.isError ? '请在左侧重试加载项目。' : '从左侧新建项目，再导入建筑和基站。'}</p></div></section></main><aside class="inspector live-scroll"><h3>场景数据</h3><p>创建项目后，即可导入仿真区域、计算无线覆盖和规划航线。</p></aside></div>}
+    {project.value ? <ProjectWorkbench key={project.value} project={project.value} projectName={projects.data?.rows.find(p=>p.id===project.value)?.name ?? '项目'} ownerId={projects.data?.rows.find(p=>p.id===project.value)?.owner_id} projectControls={projectControls.value} grants={grants.isError?undefined:grants.data}/> : <div class="workspace"><aside class="sidebar live-scroll">{projectControls.value}<div class="side-section">项目资源</div><p>项目创建后，可导入区域并查看计算记录。</p></aside><main class="center"><header class="canvas-toolbar"><Map size={16}/> 区域工作空间</header><section class="map-panel"><div class="map-placeholder"><FolderOpen size={28}/><h2>{projects.isPending ? '正在加载工作台' : projects.isError ? '项目列表暂时不可用' : '工作台已就绪'}</h2><p>{projects.isPending ? '正在读取已有项目。' : projects.isError ? '请在左侧重试加载项目。' : '从左侧新建项目，再导入建筑和基站。'}</p></div></section></main><aside class="inspector live-scroll"><h3>场景数据</h3><p>创建项目后，即可导入仿真区域、计算无线覆盖和规划航线。</p></aside></div>}
     <footer class="statusbar"><span>AirTwin 仿真平台</span><span>仿真结果仅供研究分析，不作为飞行放行依据。</span><Feedback error={signout.error}/></footer>
   </div>;
     };
@@ -145,6 +148,7 @@ async function loadScenes(root:string,signal:AbortSignal):Promise<Page<Scene>> {
 const ProjectWorkbench = defineComponent((props: {
     project: string;
     projectName: string;
+    ownerId?: number;
     projectControls: VNodeChild;
     grants?: readonly string[];
 }, { slots }) => {
@@ -153,6 +157,7 @@ const ProjectWorkbench = defineComponent((props: {
     const canExport=computed(()=>canOperate(props.grants,operation.export));
     const canDeleteRecord=computed(()=>canOperate(props.grants,operation.deleteRecord));
     const contextSection=shallowRef<'scene'|'setup'|'summary'>('scene');
+    const agentOpen=shallowRef(false);
     const newCalculation=shallowRef<{scene:string;version:number;name:string}|null>(null);
     const missionPreview=shallowRef<InspectionMission|null>(null);
     const lastViewedJobId=shallowRef('');
@@ -187,20 +192,6 @@ const ProjectWorkbench = defineComponent((props: {
     const scenes = reactive(useQuery(computed(() => ({ queryKey: ['live-scenes', props.project], queryFn: ({ signal }: {
             signal: AbortSignal;
         }) => loadScenes(root.value,signal), retry: false }))));
-    watchLifecycle(() => {
-        // Each project mounts a fresh workbench. Wait for its refreshed list, then
-        // select once: later refreshes must not override the user's selection.
-        if (initialRegionSelected.value || !scenes.isSuccess || scenes.isFetching)
-            return;
-        initialRegionSelected.value = true;
-        // SceneService orders by created_at DESC, id DESC (latest import first).
-        const latest = scenes.data.rows[0];
-        if (!scene.value && latest) {
-            setScene(latest.id);
-            setView('scene');
-            setJobId('');
-        }
-    }, () => [scenes.isSuccess, scenes.isFetching, scenes.data, scene.value]);
     const pinnedVersion=shallowRef<number>();
     const selected = computed(() => scenes.data?.rows.find(s => s.id === scene.value));
     const version=computed(()=>pinnedVersion.value ?? selected.value?.current_version);
@@ -212,6 +203,7 @@ const ProjectWorkbench = defineComponent((props: {
         resetStationMap();
     }
     function currentRegion(id:string) {
+        initialRegionSelected.value=true;
         clearContext();setScene(id);drawer.value='none';
         regionSection.value='overview';
     }
@@ -233,6 +225,7 @@ const ProjectWorkbench = defineComponent((props: {
         clearContext();contextSection.value='summary';drawer.value='none';
         initialRegionSelected.value=true;
         lastViewedJobId.value=j.id;
+        rememberCalculation(props.ownerId,props.project,j.id);
         pinnedVersion.value=j.scene_version;setScene(j.scene_id);setJobId(j.id);setQuickTarget(null);
         setView(j.kind==='FLEET_PLAN'?'scene':'result');
     }
@@ -245,6 +238,16 @@ const ProjectWorkbench = defineComponent((props: {
             if(!batch.rows.length || page*100>=batch.total) return {rows:[...rows.values()],total:rows.size};
         }
     }, retry:false, refetchInterval:eventsConnected.value?false:15000,refetchIntervalInBackground:false }))));
+    watchLifecycle(() => {
+        // Wait for both refreshed lists. Polling must not override manual navigation.
+        if(initialRegionSelected.value||!scenes.isSuccess||scenes.isFetching||jobs.isPending||jobs.isFetching)return;
+        if(jobs.isSuccess){
+            const saved=initialCalculation(props.ownerId,props.project,jobs.data.rows,scenes.data.rows);
+            if(saved){openJob(saved);return;}
+        }
+        initialRegionSelected.value=true;
+        if(!scene.value&&scenes.data.rows[0])currentRegion(scenes.data.rows[0].id);
+    },()=>[scenes.isSuccess,scenes.isFetching,scenes.data,jobs.isSuccess,jobs.isPending,jobs.isFetching,jobs.data]);
     const recentRegionJob=computed(()=>{
         if(!scene.value)return undefined;
         const rows=jobs.data?.rows;
@@ -519,12 +522,14 @@ const ProjectWorkbench = defineComponent((props: {
       </nav>
       <span class="top-status" data-state={job?.state} role="status" title={status}>{status}</span>
       <div class="top-work-actions">
+        <button type="button" class="btn secondary" aria-haspopup="dialog" onClick={()=>agentOpen.value=true}>AI 助手</button>
         <button type="button" class="btn secondary resource-trigger" aria-controls="workbench-resources" aria-expanded={drawer.value==='resources'} onClick={()=>toggleDrawer('resources')}>资源</button>
         <button type="button" class="btn secondary context-trigger" aria-controls="workbench-context" aria-expanded={drawer.value==='context'} onClick={()=>toggleDrawer('context')}>{contextSection.value==='summary'?'摘要':contextSection.value==='setup'?'配置':'场景'}</button>
         {canSubmit.value&&<button type="button" class="btn primary" disabled={!selected.value} aria-haspopup="dialog" onClick={openNewCalculation}><Plus size={14}/>新建计算</button>}
         {canExport.value&&<JobExport job={mode.value==='result'?detail.data:undefined} project={props.project}/>}
       </div>
     </Teleport>
+    {agentOpen.value&&<AgentPanel project={props.project} scene={scene.value} version={version.value} sourceJob={selectedJob.value} canSubmit={canSubmit.value} onClose={()=>agentOpen.value=false} onOpenJob={j=>{refresh();openJob(j);}}/>}
     <aside id="workbench-resources" class="sidebar live-scroll">{props.projectControls}<div class="side-head"><b>项目资源</b><button aria-label="刷新区域与任务" onClick={async () => { void scenes.refetch(); refresh(); }}><RefreshCw size={14}/></button></div>
       <label>仿真区域<select value={scene.value} onChange={(e: any) => { initialRegionSelected.value = true; currentRegion(e.target.value); }}><option value="">选择区域</option>{scenes.data?.rows.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
       <Feedback error={scenes.error}/><button class="import-trigger" onClick={openImport}><Plus size={15}/> 导入地图 / 选择区域</button>
@@ -557,7 +562,7 @@ const ProjectWorkbench = defineComponent((props: {
         </div>}
       </div>
     </aside>
-    <main class={['center',fleetScene.value&&'center--fleet']}>
+    <main class={['center','drone-stage',fleetScene.value&&'center--fleet']}>
       <header class="canvas-toolbar">
         <div><Map size={16}/><b>{cityOverview.value?'城市地图总览':selected.value?.name || '区域工作空间'}</b></div>
         {mode.value==='result'&&<div class="view-switch" role="group" aria-label="结果视图切换">
@@ -599,6 +604,7 @@ const ProjectWorkbench = defineComponent((props: {
           : <div class="map-placeholder"><Map size={24} strokeWidth={1.5} class="empty-map-icon"/><h2>{scene.value?'区域地图尚不可用':'尚未选择仿真区域'}</h2>
               {(!scene.value||canSubmit.value)&&<button class="btn secondary" onClick={scene.value?openNewCalculation:openImport}>{scene.value?'新建计算':'导入地图 / 选择区域'}</button>}</div>}
       </section>
+      <DroneCompanion assistantOpen={agentOpen.value} onOpen={()=>agentOpen.value=true}/>
     </main>
     <aside id="workbench-context" class="inspector live-scroll" key={mode.value}>
       <header class="context-heading context-navigation">
@@ -712,4 +718,4 @@ const ProjectWorkbench = defineComponent((props: {
         }}/>}
     </div>;
     };
-}, { name: "ProjectWorkbench", props: ["project", "projectName", "projectControls", "grants"], inheritAttrs: false });
+}, { name: "ProjectWorkbench", props: ["project", "projectName", "ownerId", "projectControls", "grants"], inheritAttrs: false });

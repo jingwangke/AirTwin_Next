@@ -45,7 +45,7 @@ public final class JobRecordCheck
             }
             default -> throw new AssertionError("Unexpected mapper call: "+method);
         });
-        var scenes=new SceneService(null) {
+        var scenes=new SceneService(null,null) {
             @Override public Map<String,Object> get(long owner,String project,String id,Integer version) {
                 return Map.of("document",new SceneModels.Document("test",null,null,List.of(),null,null));
             }

@@ -31,9 +31,33 @@ public class AssetController
     public ResponseEntity<byte[]> content(@PathVariable String projectId,@PathVariable String id)
     {
         var value=assets.get(SecurityUtils.getUserId(),projectId,id,true);
+        if(IndexedCityMap.indexed(value))throw IndexedCityMap.invalid("全景地图请通过清单及瓦片接口读取");
         return ResponseEntity.ok().contentType(MediaType.APPLICATION_OCTET_STREAM)
                 .header(HttpHeaders.CONTENT_DISPOSITION,ContentDisposition.attachment().filename((String)value.get("filename"),StandardCharsets.UTF_8).build().toString())
                 .header("X-Content-Type-Options","nosniff").cacheControl(CacheControl.noStore()).body((byte[])value.get("content"));
+    }
+    @GetMapping("/{id}/map/manifest")
+    public AjaxResult mapManifest(@PathVariable String projectId,@PathVariable String id){
+        var asset=assets.get(SecurityUtils.getUserId(),projectId,id,true);
+        if(!IndexedCityMap.indexed(asset))throw new com.ruoyi.common.exception.ServiceException("Map index not found",404);
+        return AjaxResult.success(IndexedCityMap.read((byte[])asset.get("content")).manifest());
+    }
+    @GetMapping("/{id}/map/overview")
+    public ResponseEntity<byte[]> mapOverview(@PathVariable String projectId,@PathVariable String id){
+        return mapData(projectId,id,"overview.bin");
+    }
+    @GetMapping("/{id}/map/tiles/{tile:[0-9]{1,6}_[0-9]{1,6}}")
+    public ResponseEntity<byte[]> mapTile(@PathVariable String projectId,@PathVariable String id,@PathVariable String tile){
+        return mapData(projectId,id,"tiles/"+tile+".bin");
+    }
+    @GetMapping("/{id}/map/regions/{region:[a-z0-9_-]{1,40}}")
+    public ResponseEntity<byte[]> mapRegion(@PathVariable String projectId,@PathVariable String id,@PathVariable String region){
+        return mapData(projectId,id,"regions/"+region+".geojson");
+    }
+    private ResponseEntity<byte[]> mapData(String project,String id,String entry){
+        return ResponseEntity.ok().contentType(MediaType.APPLICATION_OCTET_STREAM)
+                .header("X-Content-Type-Options","nosniff").cacheControl(CacheControl.noStore())
+                .body(assets.cityEntry(SecurityUtils.getUserId(),project,id,entry));
     }
     @DeleteMapping("/{id}")
     public AjaxResult delete(@PathVariable String projectId,@PathVariable String id)

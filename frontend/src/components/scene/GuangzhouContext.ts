@@ -71,7 +71,7 @@ export function contextGeometry(buffer:ArrayBuffer, bounds:Bounds|null, scale:TH
     return geometry;
 }
 
-export async function loadGuangzhouContext(bounds:Bounds, signal:AbortSignal, add:(geometry:THREE.BufferGeometry)=>void, map?:CityMap|null, overview=false) {
+export async function loadGuangzhouContext(bounds:Bounds, signal:AbortSignal, add:(geometry:THREE.BufferGeometry)=>void, map?:CityMap|null, overview=false,panorama=false) {
     let data:CityTileManifest;
     if(map)data=map.manifest;
     else {
@@ -87,10 +87,22 @@ export async function loadGuangzhouContext(bounds:Bounds, signal:AbortSignal, ad
     const offset=new THREE.Vector2((data.origin_wgs84[0]-bounds.originLongitude)*scale.x*data.meters_per_longitude_degree,
         (data.origin_wgs84[1]-bounds.originLatitude)*111320);
     if(![scale.x,scale.y,offset.x,offset.y].every(Number.isFinite))return 0;
-    const tiles=data.tiles.filter(tile=>/^\d+_\d+$/.test(tile.id)&&Array.isArray(tile.bounds_m));
+    let tiles=data.tiles.filter(tile=>/^\d+_\d+$/.test(tile.id)&&Array.isArray(tile.bounds_m));
     const distance=({bounds_m:[x0,y0,x1,y1]}:Tile)=>Math.hypot((x0+x1)*.5*scale.x+offset.x-bounds.widthM*.5,
         (y0+y1)*.5*scale.y+offset.y-bounds.lengthM*.5);
     tiles.sort((a,b)=>distance(a)-distance(b));
+    if(map?.indexed){
+        const nearby=tiles.filter(({bounds_m:[x0,y0,x1,y1]})=>x1*scale.x+offset.x>=-2500&&x0*scale.x+offset.x<=bounds.widthM+2500&&
+            y1*scale.y+offset.y>=-2500&&y0*scale.y+offset.y<=bounds.lengthM+2500);
+        if(map.overview&&(panorama||nearby.length>100)){
+            const buffer=await map.overview(signal);
+            if(signal.aborted)return 0;
+            const geometry=contextGeometry(buffer,null,scale,offset);
+            if(geometry){add(geometry);return 1;}
+            return 0;
+        }
+        tiles=nearby.slice(0,100);
+    }
     let next=0, loaded=0;
     await Promise.all(Array.from({length:Math.min(4,tiles.length)},async()=>{
         while (!signal.aborted && next<tiles.length) {
@@ -99,7 +111,7 @@ export async function loadGuangzhouContext(bounds:Bounds, signal:AbortSignal, ad
                 let buffer:ArrayBuffer|undefined;
                 if(map) {
                     await new Promise<void>(resolve=>requestAnimationFrame(()=>resolve()));
-                    buffer=map.tile(tile.id);
+                    buffer=await map.tile(tile.id,signal);
                 } else {
                     const tileResponse=await fetch(`${root}/tiles/${tile.id}.bin`,{signal});
                     if(!tileResponse.ok)continue;

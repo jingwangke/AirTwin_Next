@@ -13,6 +13,12 @@ public interface AirTwinAssetMapper
 
     int insertAsset(@Param("id") String id, @Param("projectId") String projectId, @Param("filename") String filename, @Param("kind") String kind, @Param("mediaType") String mediaType, @Param("byteSize") long byteSize, @Param("hash") String hash, @Param("content") byte[] content);
 
+    int insertMapEntry(@Param("id") String id,@Param("path") String path,@Param("content") byte[] content);
+
+    int indexMap(@Param("id") String id,@Param("projectId") String projectId,@Param("manifest") byte[] manifest);
+
+    List<Map<String,Object>> selectMapEntry(@Param("id") String id,@Param("path") String path);
+
     List<Map<String, Object>> selectAsset(@Param("id") String id, @Param("projectId") String projectId, @Param("content") boolean content);
 
     List<Map<String, Object>> selectAssets(@Param("projectId") String projectId, @Param("size") int size, @Param("offset") long offset);

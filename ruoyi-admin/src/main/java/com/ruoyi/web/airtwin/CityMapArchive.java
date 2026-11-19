@@ -25,7 +25,8 @@ final class CityMapArchive
 
     private CityMapArchive(Map<String, byte[]> entries, MapInfo info) { this.entries=entries; this.info=info; }
     MapInfo info() { return info; }
-    boolean contains(SceneModels.Bounds bounds) {
+    boolean contains(SceneModels.Bounds bounds) { return contains(info,bounds); }
+    static boolean contains(MapInfo info,SceneModels.Bounds bounds) {
         double lon=bounds.originLongitude(), lat=bounds.originLatitude();
         double scale=METERS_PER_DEGREE*Math.cos(Math.toRadians(lat));
         double east=lon+bounds.widthM()/scale,north=lat+bounds.lengthM()/METERS_PER_DEGREE;

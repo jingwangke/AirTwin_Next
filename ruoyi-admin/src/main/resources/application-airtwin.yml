@@ -4,6 +4,11 @@ spring:
   devtools:
     restart:
       enabled: false
+  servlet:
+    multipart:
+      max-file-size: 350000000B
+      max-request-size: 351000000B
+      file-size-threshold: 0B
   datasource:
     druid:
       master:
@@ -31,7 +36,7 @@ logging:
 airtwin:
   assets:
     max-project-files: ${ASSET_MAX_PROJECT_FILES:100}
-    max-project-bytes: ${ASSET_MAX_PROJECT_BYTES:100000000}
+    max-project-bytes: ${ASSET_MAX_PROJECT_BYTES:1000000000}
   worker-secret: ${WORKER_SECRET:}
   allowed-origins: ${ALLOWED_ORIGINS:http://localhost:5173}
   bootstrap-admin-password: ${BOOTSTRAP_ADMIN_PASSWORD:}

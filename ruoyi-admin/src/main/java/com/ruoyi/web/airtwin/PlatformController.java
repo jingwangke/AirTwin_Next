@@ -12,7 +12,8 @@ import com.ruoyi.common.utils.SecurityUtils;
 public class PlatformController
 {
     private final JobService jobs;
-    public PlatformController(JobService jobs) { this.jobs=jobs; }
+    private final AgentService agent;
+    public PlatformController(JobService jobs,AgentService agent) { this.jobs=jobs;this.agent=agent; }
 
     @GetMapping("/airtwin/permissions")
     public AjaxResult permissions()
@@ -27,6 +28,7 @@ public class PlatformController
         var capabilities=new java.util.LinkedHashMap<String,Object>();
         for(String name:java.util.List.of("login","projects","sceneConfiguration","baseStationConfiguration","sceneRevisions","fileAssets","excelImportPreview","buildingImport","computeTasks","singleUavConstantAltitudePlanning")) capabilities.put(name,true);
         capabilities.put("platform","AirTwin"); capabilities.put("phase","static-radio-fleet");
+        capabilities.put("agentEnabled",agent.enabled());
         var status=jobs.status();
         capabilities.put("publicRegistration",false); capabilities.put("radioMap",jobs.radioEnabled() && Boolean.TRUE.equals(status.get("radioWorkerOnline"))); capabilities.put("trajectoryPlanning",false);
         capabilities.put("radioMapEnabled",jobs.radioEnabled());

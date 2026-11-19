@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ruoyi.web.airtwin.mapper.AirTwinAgentMapper">
+ <update id="markJobSource">UPDATE at_job SET submission_source='AGENT' WHERE id=#{job} AND project_id=#{project} AND created_by=#{owner}</update>
+ <select id="countActive" resultType="int">SELECT COUNT(*) FROM at_agent_run WHERE owner_id=#{owner} AND state NOT IN ('SUCCEEDED','FAILED','CANCELLED')</select>
+ <select id="pending" resultType="java.util.LinkedHashMap">SELECT id,owner_id,project_id FROM at_agent_run WHERE state IN ('WAITING_JOB','CANCEL_REQUESTED') ORDER BY updated_at,id LIMIT 100</select>
+ <update id="expire">UPDATE at_agent_run SET state='FAILED',error_message='Agent execution deadline exceeded',lease_token=NULL,lease_until=NULL WHERE (state IN ('QUEUED','RUNNING') AND created_at&lt;TIMESTAMPADD(MINUTE,-15,CURRENT_TIMESTAMP(3))) OR (state IN ('WAITING_INPUT','WAITING_CONFIRMATION') AND updated_at&lt;TIMESTAMPADD(HOUR,-24,CURRENT_TIMESTAMP(3)))</update>
+ <sql id="columns">id,project_id,owner_id,scene_id,scene_version,request_key,request_json,state,proposal,proposal_hash,job_id,answer,error_message,attempts,DATE_FORMAT(created_at,'%Y-%m-%d %H:%i:%s') AS created_at,DATE_FORMAT(updated_at,'%Y-%m-%d %H:%i:%s') AS updated_at</sql>
+ <select id="find" resultType="java.util.LinkedHashMap">
+  SELECT <include refid="columns"/> FROM at_agent_run WHERE id=#{id} AND owner_id=#{owner} AND project_id=#{project}<if test="lock"> FOR UPDATE</if>
+ </select>
+ <select id="byKey" resultType="java.util.LinkedHashMap">SELECT <include refid="columns"/> FROM at_agent_run WHERE owner_id=#{owner} AND request_key=#{key}</select>
+ <select id="list" resultType="java.util.LinkedHashMap">SELECT <include refid="columns"/> FROM at_agent_run WHERE owner_id=#{owner} AND project_id=#{project} ORDER BY created_at DESC,id DESC LIMIT 50</select>
+ <insert id="insert">INSERT INTO at_agent_run(id,owner_id,project_id,scene_id,scene_version,request_key,request_json) VALUES(#{id},#{owner},#{project},#{scene},#{version},#{key},#{request})</insert>
+ <select id="next" resultType="java.util.LinkedHashMap">SELECT <include refid="columns"/> FROM at_agent_run WHERE state='QUEUED' AND attempts&lt;3 ORDER BY created_at,id LIMIT 1 FOR UPDATE SKIP LOCKED</select>
+ <update id="claim">UPDATE at_agent_run SET state='RUNNING',attempts=attempts+1,lease_token=#{token},lease_until=TIMESTAMPADD(SECOND,120,CURRENT_TIMESTAMP(3)) WHERE id=#{id} AND state='QUEUED'</update>
+ <select id="leased" resultType="java.util.LinkedHashMap">SELECT <include refid="columns"/> FROM at_agent_run WHERE id=#{id} AND state='RUNNING' AND lease_token=#{token} AND lease_until&gt;CURRENT_TIMESTAMP(3) FOR UPDATE</select>
+ <update id="checkpoint">UPDATE at_agent_run SET state=#{state},proposal=#{proposal},proposal_hash=#{hash},answer=#{answer},error_message=#{error},lease_token=NULL,lease_until=NULL WHERE id=#{id}</update>
+ <update id="linkJob">UPDATE at_agent_run SET state='WAITING_JOB',job_id=#{job},error_message=NULL WHERE id=#{id}</update>
+ <update id="resume">UPDATE at_agent_run SET state='QUEUED',request_json=#{request},attempts=0,proposal=NULL,proposal_hash=NULL,answer=NULL,error_message=NULL WHERE id=#{id}</update>
+ <insert id="event">INSERT INTO at_agent_step(run_id,name,payload) VALUES(#{id},#{name},#{payload})</insert>
+ <select id="events" resultType="java.util.LinkedHashMap">SELECT id,name,payload,DATE_FORMAT(created_at,'%Y-%m-%d %H:%i:%s') AS created_at FROM at_agent_step WHERE run_id=#{id} ORDER BY id LIMIT 200</select>
+ <update id="reap">UPDATE at_agent_run SET state=CASE WHEN attempts&gt;=3 THEN 'FAILED' ELSE 'QUEUED' END,error_message='Agent lease expired',lease_token=NULL,lease_until=NULL WHERE state='RUNNING' AND lease_until&lt;CURRENT_TIMESTAMP(3)</update>
+</mapper>

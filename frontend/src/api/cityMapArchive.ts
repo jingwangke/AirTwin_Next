@@ -3,8 +3,11 @@ import {regionFrame,type GeographicBounds} from './cityMapRegion.ts'
 
 export interface CityRegionChoice { id:string; name:string }
 export interface CityMapInfo { name:string; regions:CityRegionChoice[]; extent:GeographicBounds }
+export const CITY_MAP_UPLOAD_BYTES=350_000_000;
 export interface CityTileManifest {
   version:number
+  mapName?:string
+  overview_url?:string
   origin_wgs84:[number,number]
   meters_per_longitude_degree:number
   meters_per_latitude_degree:number
@@ -13,8 +16,10 @@ export interface CityTileManifest {
 export interface CityMap {
   name:string
   manifest:CityTileManifest
-  region:(id:string)=>Uint8Array
-  tile:(id:string)=>ArrayBuffer|undefined
+  region:(id:string,signal?:AbortSignal)=>Uint8Array|Promise<Uint8Array>
+  tile:(id:string,signal?:AbortSignal)=>ArrayBuffer|undefined|Promise<ArrayBuffer|undefined>
+  overview?:(signal:AbortSignal)=>Promise<ArrayBuffer>
+  indexed?:boolean
 }
 
 // The ZIP implementation is bundled by Three.js. Bound the advertised

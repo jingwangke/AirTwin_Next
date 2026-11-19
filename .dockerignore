@@ -5,4 +5,6 @@
 runtime
 backups
 ruoyi-ui
-compute
+**/node_modules
+**/__pycache__
+**/.env

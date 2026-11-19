@@ -49,6 +49,7 @@ export const JobRecord=defineComponent((props:{project:string;job:Job;sceneName:
       <button type="button" class="task-select" aria-pressed={props.selected} onClick={props.onOpen}>
         <span class="job-record-heading">
           <b>{title}</b>
+          <span class="job-source" data-source={job.submission_source??'UNKNOWN'} title={job.submission_source==='AGENT'?'由 AI 助手生成并确认执行':job.submission_source==='PLATFORM'?'通过平台表单或 API 提交':'当前接口未提供来源'}>{job.submission_source==='AGENT'?'AI 生成':job.submission_source==='PLATFORM'?'平台提交':'来源未知'}</span>
           <span class="job-record-state" data-state={job.state}>{states[job.state]??job.state}{active(job.state)?` · ${job.progress}%`:''}</span>
         </span>
         <small>{props.sceneName} · v{job.scene_version??'—'}</small>

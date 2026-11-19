@@ -17,7 +17,7 @@ import com.ruoyi.framework.web.service.TokenService;
 @Component
 public class AccountSessionRevocation
 {
-    @Autowired @Lazy private TokenService tokens;
+    @Autowired @Lazy private TokenService tokens;//Lazy:在需要使用TokenService时，再通过Spring解析这个依赖
     @AfterReturning(pointcut="execution(* com.ruoyi.system.service.impl.SysUserServiceImpl.resetPwd(..)) || execution(* com.ruoyi.system.service.impl.SysUserServiceImpl.resetUserPwd(..)) || execution(* com.ruoyi.system.service.impl.SysUserServiceImpl.updateUserStatus(..)) || execution(* com.ruoyi.system.service.impl.SysUserServiceImpl.updateUser(..)) || execution(* com.ruoyi.system.service.impl.SysUserServiceImpl.deleteUserById(..)) || execution(* com.ruoyi.system.service.impl.SysUserServiceImpl.deleteUserByIds(..)) || execution(* com.ruoyi.system.service.impl.SysUserServiceImpl.insertUserAuth(..))",returning="result")
     public void revoke(JoinPoint point,Object result)
     {

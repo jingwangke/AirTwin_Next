@@ -13,7 +13,7 @@ from radio_limits import LIMITS
 
 
 def child_environment(source):
-    # Allowlist, rather than trying to predict every future secret variable.
+    # Allowlist, rather than trying to predict every future secret variable.白名单
     allowed = {"PATH", "SYSTEMROOT", "WINDIR", "LANG", "LC_ALL", "TZ",
                "OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "PROJ_NETWORK",
                "PYTHONDONTWRITEBYTECODE", "PYTHONUNBUFFERED"}
@@ -85,6 +85,7 @@ def supervise(folder, heartbeat, *, command=None, timeout=180, heartbeat_interva
                 last_heartbeat = time.monotonic()
             if time.monotonic() - start > timeout:
                 return "FAILED", None, f"Compute task exceeded {timeout:g} second timeout"
+            #子进程已经结束，返回值是退出码
             if process.poll() is not None:
                 reader.join(timeout=1)
                 drain()
@@ -94,6 +95,7 @@ def supervise(folder, heartbeat, *, command=None, timeout=180, heartbeat_interva
                     return "FAILED", None, error
                 result_path = folder / "result.json"
                 try:
+                    #rb：r读取，b二进制模式
                     with result_path.open("rb") as stream:
                         raw = stream.read(LIMITS["maxResultBytes"]+1)
                     if len(raw) > LIMITS["maxResultBytes"]:

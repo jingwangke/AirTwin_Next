@@ -26,7 +26,7 @@
     </update>
 
     <select id="selectBuildingAsset" resultType="java.util.LinkedHashMap" useCache="false" flushCache="true">
-        SELECT a.id,a.kind,CASE WHEN a.kind='CITY_MAP_ZIP' THEN a.content END AS content
+        SELECT a.id,a.kind,a.indexed_map,CASE WHEN a.kind='CITY_MAP_ZIP' THEN a.content END AS content
         FROM at_asset a JOIN at_scene s ON s.project_id=a.project_id
         WHERE s.id=#{sceneId} AND a.id=#{assetId} AND a.kind IN ('BUILDINGS_GEOJSON','BUILDINGS_SHP_ZIP','CITY_MAP_ZIP')
     </select>

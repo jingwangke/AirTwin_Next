@@ -14,8 +14,7 @@ public class RegionImportController {
     @GetMapping("/airtwin/projects/{project}/imports/city-maps/{asset}/regions")
     public AjaxResult regions(@PathVariable String project,@PathVariable String asset) {
         var data=assets.get(SecurityUtils.getUserId(),project,asset,true);
-        if (!CityMapArchive.KIND.equals(data.get("kind"))) throw bad("请选择城市地图包");
-        return AjaxResult.success(CityMapArchive.read((byte[])data.get("content")).info());
+        return AjaxResult.success(assets.cityInfo(data));
     }
 
     @GetMapping("/airtwin/projects/{project}/imports/buildings/{asset}/preview")
@@ -23,7 +22,7 @@ public class RegionImportController {
             @RequestParam(defaultValue="") String heightField,@RequestParam(required=false) String region) {
         var data=assets.get(SecurityUtils.getUserId(),project,asset,true);
         byte[] content=(byte[])data.get("content");
-        if (CityMapArchive.KIND.equals(data.get("kind"))) content=CityMapArchive.read(content).region(region);
+        if (CityMapArchive.KIND.equals(data.get("kind"))) content=assets.cityRegion(data,region);
         else if(!"BUILDINGS_GEOJSON".equals(data.get("kind")) || region!=null)
             throw bad("请选择 WGS84 建筑 GeoJSON 或地图包内的仿真区域");
         return AjaxResult.success(BuildingImportPreview.preview(content,heightField));

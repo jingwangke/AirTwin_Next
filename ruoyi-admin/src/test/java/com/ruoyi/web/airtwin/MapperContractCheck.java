@@ -15,7 +15,7 @@ public final class MapperContractCheck
 
     public static void main(String[] args) throws Exception
     {
-        for (String name : new String[]{"Project", "Scene", "Asset", "Job", "Health"})
+        for (String name : new String[]{"Project", "Scene", "Asset", "Job", "Health", "Agent"})
         {
             String resource = "mapper/airtwin/AirTwin" + name + "Mapper.xml";
             try (InputStream stream = MapperContractCheck.class.getClassLoader().getResourceAsStream(resource))
@@ -40,6 +40,12 @@ public final class MapperContractCheck
                 require(!sql.getSql().contains("${"), "Unsafe interpolation: " + id);
             }
         }
+        require(sql("Agent.next",Map.of()).contains("FOR UPDATE SKIP LOCKED"),"Agent claim concurrency");
+        require(sql("Agent.leased",Map.of()).contains("lease_until>CURRENT_TIMESTAMP(3) FOR UPDATE"),"Agent lease fencing");
+        require(sql("Agent.find",Map.of("lock",true)).contains("owner_id=? AND project_id=? FOR UPDATE"),"Agent ownership and locks");
+        for(String method:new String[]{"Job.selectJob","Job.selectJobs","Job.selectRecordRuns"})
+            require(sql(method,Map.of()).contains("submission_source"),"Persisted submission provenance: "+method);
+        require(sql("Agent.markJobSource",Map.of()).contains("WHERE id=? AND project_id=? AND created_by=?"),"Agent source update is owner scoped");
         String unlocked = sql("Job.selectOwnedProject", Map.of("lock",false));
         require(sql("Project.lockProject",Map.of()).contains("owner_id=? FOR UPDATE"), "Project delete ownership and lock");
         require(sql("Project.deletionSummary",Map.of()).contains("state NOT IN ('SUCCEEDED','FAILED','CANCELLED')"), "Deletion blocks non-terminal jobs");
@@ -65,11 +71,13 @@ public final class MapperContractCheck
         require(times.equals(Map.of("created_at","2026-11-12T11:44:49.058Z","updated_at","2026-11-12T11:45:33.602Z")),"REST/SSE task time is an explicit UTC instant");
         require(!sql("Asset.selectAsset",Map.of("content",false)).contains(",content"), "Metadata must omit binary");
         require(sql("Asset.selectAsset",Map.of("content",true)).contains(",content"), "Binary requested");
+        require(sql("Asset.selectMapEntry",Map.of()).contains("WHERE asset_id=? AND entry_name=?"),"Indexed map lookup binds asset and path");
+        require(sql("Asset.indexMap",Map.of()).contains("WHERE id=? AND project_id=?"),"Indexed map metadata remains project-scoped");
         String cityAsset=sql("Scene.selectBuildingAsset",Map.of());
         require(cityAsset.contains("s.id=? AND a.id=?") && cityAsset.contains("s.project_id=a.project_id")
             && cityAsset.contains("'CITY_MAP_ZIP'"),"City map is a project-owned building source");
         String revisionAsset=sql("Job.selectRevisionAsset",Map.of());
-        require(revisionAsset.contains("r.version=ra.version") && revisionAsset.contains("$.cityMapRegion")
+        require(revisionAsset.contains("r.version=ra.version") && revisionAsset.contains("$.cityMapRegion") && revisionAsset.contains("$.bounds")
             && revisionAsset.contains("ra.scene_id=? AND ra.version=?"),"Worker selects the immutable map region for the job revision");
         require(!sql("Job.selectJobs",Map.of()).contains("AND kind="), "Optional filters absent");
         for(String method:new String[]{"Job.selectJobs","Job.countJobs"}) {

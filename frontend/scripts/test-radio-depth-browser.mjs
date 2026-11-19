@@ -12,6 +12,10 @@ const executable=process.argv[2]
 assert.ok(executable,'Pass the Chromium executable path')
 const cityMapArchive=process.argv[3]?await readFile(process.argv[3]):null
 let cityMapRequests=0
+const panoramaPath=process.argv[4]
+const panoramaManifest=panoramaPath?JSON.parse(await readFile(join(panoramaPath,'manifest.json'),'utf8')):null
+const panoramaOverview=panoramaPath?await readFile(join(panoramaPath,'overview.bin')):null
+const panoramaRequests=[]
 const entry='virtual:airtwin-radio-depth-test'
 const source=`
   import * as THREE from 'three'
@@ -85,7 +89,31 @@ const source=`
     app.unmount();renderer.dispose()
     await checkCampus()
     if(${!!cityMapArchive})await checkCityOverview()
+    if(${!!panoramaManifest})await checkPanorama()
     report(failures)
+  }
+  async function checkPanorama(){
+    const nativeFrame=window.requestAnimationFrame,nativeCancel=window.cancelAnimationFrame
+    window.requestAnimationFrame=callback=>setTimeout(()=>callback(performance.now()),16)
+    window.cancelAnimationFrame=id=>clearTimeout(id)
+    const mount=document.createElement('div');document.body.appendChild(mount)
+    const before=THREE.Mesh.prototype.onBeforeRender
+    let rendered=false
+    THREE.Mesh.prototype.onBeforeRender=function(...args){
+      if(this.material?.isMeshLambertMaterial&&this.geometry.attributes.position?.count===${panoramaOverview?.readUInt32LE(8)??0})rendered=true
+      return before.apply(this,args)
+    }
+    const app=createApp({render:()=>h(CityMapPreview,{project:'fixture',assetId:'panorama'})})
+    app.use(VueQueryPlugin,{queryClient:new QueryClient()})
+    try {
+      app.mount(mount)
+      for(let i=0;i<65&&!rendered;i++)await new Promise(resolve=>requestAnimationFrame(resolve))
+      if(!rendered||!mount.querySelector('.campus-context-credit'))throw Error('Full panorama overview did not render')
+    }finally{
+      THREE.Mesh.prototype.onBeforeRender=before
+      app.unmount();mount.remove()
+      window.requestAnimationFrame=nativeFrame;window.cancelAnimationFrame=nativeCancel
+    }
   }
   async function checkCityOverview(){
     const nativeFrame=window.requestAnimationFrame,nativeCancel=window.cancelAnimationFrame
@@ -361,6 +389,18 @@ const server=createServer((req,res)=>{
     cityMapRequests++
     res.setHeader('Content-Type','application/octet-stream');res.end(cityMapArchive);return
   }
+  const panoramaPrefix='spring/airtwin/projects/fixture/assets/panorama/'
+  if(panoramaManifest&&path.startsWith(panoramaPrefix)){
+    const resource=path.slice(panoramaPrefix.length);panoramaRequests.push(resource)
+    if(resource==='map/manifest'){
+      const {version,origin_wgs84,meters_per_longitude_degree,meters_per_latitude_degree,overview_url,tiles}=panoramaManifest
+      res.setHeader('Content-Type','application/json');res.end(JSON.stringify({code:200,data:{version,origin_wgs84,
+        meters_per_longitude_degree,meters_per_latitude_degree,overview_url,tiles:tiles.map(({id,bounds_m})=>({id,bounds_m}))}}));return
+    }
+    if(resource==='map/overview'){
+      res.setHeader('Content-Type','application/octet-stream');res.end(panoramaOverview);return
+    }
+  }
   if(!path){res.setHeader('Content-Type','text/html; charset=utf-8');res.end(`<!doctype html><style>.building-map-stage{position:relative;width:900px;height:600px}.building-canvas{position:absolute;inset:0}</style><body><script type="module" src="/${main.fileName}"></script></body>`);return}
   if(!files.has(path)){res.writeHead(404).end();return}
   res.setHeader('Content-Type','text/javascript');res.end(files.get(path))
@@ -385,6 +425,10 @@ try{
   if(cityMapArchive){
     assert.equal(cityMapRequests,1)
     console.log('City overview, persistent selected-region outline, and station placement passed in Chromium.')
+  }
+  if(panoramaManifest){
+    assert.deepEqual(panoramaRequests,['map/manifest','map/overview'])
+    console.log('Guangzhou full panorama rendered the original overview without downloading 1,754 detail tiles.')
   }
 }finally{
   server.close()

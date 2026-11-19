@@ -727,3 +727,5 @@ body:has(.live-theme) {min-width:0;background:var(--bg-base);overflow:hidden;}
   .top-work-actions {gap:4px;}
   .top-work-actions>button {padding-inline:7px;}
 }
+
+.job-source{display:inline-flex;padding:1px 5px;border:1px solid var(--border-base);border-radius:4px;font-size:10px;line-height:17px;color:var(--color-muted);white-space:nowrap;font-weight:500;}.job-source[data-source="AGENT"]{color:var(--color-primary,#35664d);border-color:currentColor;background:var(--bg-subtle);}

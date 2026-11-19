@@ -236,7 +236,7 @@ const BuildingScene = defineComponent((props: {
                 city.add(new THREE.Mesh(part,backdrop.buildings));
                 contextLoaded.value=true;
                 dirty=true;
-            },packagedMap,!!props.cityPreviewMap||props.document.cityMapRegion===CITY_MAP_BOUNDS).catch(error=>{if(!contextAbort.signal.aborted)console.warn('City map context unavailable',error);});
+            },packagedMap,!!props.cityPreviewMap||props.document.cityMapRegion===CITY_MAP_BOUNDS,!!props.cityPreviewMap).catch(error=>{if(!contextAbort.signal.aborted)console.warn('City map context unavailable',error);});
             // Keep the real ground's depth behavior without rendering a rectangular slab.
             const groundGeometry = new THREE.PlaneGeometry(w, l), groundMaterial = new THREE.MeshBasicMaterial({ colorWrite:false, side: THREE.DoubleSide });
             disposables.push(groundGeometry, groundMaterial);

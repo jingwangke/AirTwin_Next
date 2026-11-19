@@ -40,7 +40,7 @@
     </sql>
 
     <select id="selectRecordRuns" resultType="java.util.LinkedHashMap" useCache="false" flushCache="true">
-        SELECT id,state,run_number FROM at_job WHERE <include refid="recordScope"/> ORDER BY run_number DESC
+        SELECT id,state,run_number,submission_source FROM at_job WHERE <include refid="recordScope"/> ORDER BY run_number DESC
     </select>
 
     <select id="countRecordDependents" resultType="long" useCache="false" flushCache="true">
@@ -62,7 +62,7 @@
     </sql>
 
     <select id="selectJob" resultType="java.util.LinkedHashMap" useCache="false" flushCache="true">
-        SELECT id,project_id,scene_id,scene_version,created_by,kind,state,progress,error_message,attempts,record_id,run_number,<include refid="jobTimeInstants"/> <if test="result">,result</if> FROM at_job WHERE id=#{id} AND project_id=#{projectId}
+        SELECT id,project_id,scene_id,scene_version,created_by,kind,state,progress,error_message,attempts,record_id,run_number,submission_source,<include refid="jobTimeInstants"/> <if test="result">,result</if> FROM at_job WHERE id=#{id} AND project_id=#{projectId}
     </select>
 
     <select id="selectInput" resultType="java.util.LinkedHashMap" useCache="false" flushCache="true">
@@ -74,7 +74,7 @@
     </select>
 
     <select id="selectJobs" resultType="java.util.LinkedHashMap" useCache="false" flushCache="true">
-        SELECT id,project_id,scene_id,scene_version,created_by,kind,state,progress,error_message,attempts,record_id,run_number,<include refid="jobTimeInstants"/> FROM at_job WHERE project_id=#{projectId} AND internal_dependency=FALSE <if test="kind != null">AND kind=#{kind}</if> <if test="state != null">AND state=#{state}</if> <if test="sceneId != null">AND scene_id=#{sceneId}</if> <if test="sceneVersion != null">AND scene_version=#{sceneVersion}</if> ORDER BY created_at DESC,id DESC LIMIT #{size} OFFSET #{offset}
+        SELECT id,project_id,scene_id,scene_version,created_by,kind,state,progress,error_message,attempts,record_id,run_number,submission_source,<include refid="jobTimeInstants"/> FROM at_job WHERE project_id=#{projectId} AND internal_dependency=FALSE <if test="kind != null">AND kind=#{kind}</if> <if test="state != null">AND state=#{state}</if> <if test="sceneId != null">AND scene_id=#{sceneId}</if> <if test="sceneVersion != null">AND scene_version=#{sceneVersion}</if> ORDER BY created_at DESC,id DESC LIMIT #{size} OFFSET #{offset}
     </select>
 
     <select id="countByState" resultType="java.util.LinkedHashMap" useCache="false" flushCache="true">
@@ -164,7 +164,8 @@
     </select>
 
     <select id="selectRevisionAsset" resultType="java.util.LinkedHashMap" useCache="false" flushCache="true">
-        SELECT a.content, a.kind, JSON_UNQUOTE(JSON_EXTRACT(r.content,'$.cityMapRegion')) AS city_map_region
+        SELECT a.id,a.content,a.kind,a.indexed_map,JSON_UNQUOTE(JSON_EXTRACT(r.content,'$.cityMapRegion')) AS city_map_region,
+        JSON_UNQUOTE(JSON_EXTRACT(r.content,'$.bounds')) AS scene_bounds
         FROM at_revision_asset ra JOIN at_asset a ON a.id=ra.asset_id
         JOIN at_scene_revision r ON r.scene_id=ra.scene_id AND r.version=ra.version
         WHERE ra.scene_id=#{sceneId} AND ra.version=#{version}

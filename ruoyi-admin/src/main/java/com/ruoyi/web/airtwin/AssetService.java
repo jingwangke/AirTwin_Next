@@ -1,6 +1,8 @@
 package com.ruoyi.web.airtwin;
 
 import java.io.IOException;
+import java.io.OutputStream;
+import java.security.DigestInputStream;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
@@ -22,7 +24,7 @@ public class AssetService
     private final long maxFiles, maxBytes;
     public AssetService(AirTwinAssetMapper mapper,
             @Value("${airtwin.assets.max-project-files:100}") long maxFiles,
-            @Value("${airtwin.assets.max-project-bytes:100000000}") long maxBytes)
+            @Value("${airtwin.assets.max-project-bytes:1000000000}") long maxBytes)
     {
         if(maxFiles<1 || maxFiles>100000 || maxBytes<1 || maxBytes>1_000_000_000_000L)
             throw new IllegalArgumentException("Invalid project asset quota configuration");
@@ -47,11 +49,13 @@ public class AssetService
             throw new ServiceException("Project or asset not found", 404);
     }
 
-    @Transactional
+    @Transactional(rollbackFor=IOException.class)
     public Map<String,Object> upload(long owner, String project, String kind, MultipartFile file) throws IOException
     {
         project(owner, project, true);
-        if (file.isEmpty() || file.getSize() > 5_000_000) throw new ServiceException("File must contain 1..5000000 bytes", 400);
+        boolean cityMap=CityMapArchive.KIND.equals(kind);
+        long size=file.getSize(),limit=cityMap?IndexedCityMap.MAX_UPLOAD:5_000_000;
+        if (file.isEmpty() || size > limit) throw new ServiceException(cityMap?"城市地图 ZIP 最大 350 MB":"File must contain 1..5000000 bytes",400);
         String filename = file.getOriginalFilename();
         if (filename == null || filename.isBlank() || filename.length()>200 || filename.contains("/") || filename.contains("\\")
                 || filename.chars().anyMatch(c -> c<32 || c==127)) throw new ServiceException("Invalid filename", 400);
@@ -63,16 +67,59 @@ public class AssetService
             case CityMapArchive.KIND -> { if (!suffix.endsWith(".zip")) throw bad(); yield "application/zip"; }
             default -> throw bad();
         };
-        byte[] content = file.getBytes();
-        if (content.length>5_000_000) throw bad();
-        if (CityMapArchive.KIND.equals(kind)) CityMapArchive.read(content);
         // The project row lock serializes uploads and deletes across all API instances.
         var usage=usage(project);
-        if((long)usage.get("remainingFiles")<1 || (long)usage.get("remainingBytes")<content.length)
+        if((long)usage.get("remainingFiles")<1 || (long)usage.get("remainingBytes")<size)
             throw new ServiceException("Project asset quota exceeded; remove unreferenced assets or contact the administrator",409);
         String id = UUID.randomUUID().toString();
-        mapper.insertAsset(id, project, filename, kind, type, content.length, hash(content), content);
+        if(cityMap&&size>5_000_000){
+            var digest=sha256();
+            try(var stream=new DigestInputStream(file.getInputStream(),digest)) {
+                if(stream.transferTo(OutputStream.nullOutputStream())!=size)throw bad();
+            }
+            mapper.insertAsset(id,project,filename,kind,type,size,HexFormat.of().formatHex(digest.digest()),new byte[0]);
+            try(var stream=file.getInputStream()){
+                byte[] manifest=IndexedCityMap.importZip(stream,(path,bytes)->mapper.insertMapEntry(id,path,bytes));
+                mapper.indexMap(id,project,manifest);
+            }catch(java.util.zip.ZipException e){throw IndexedCityMap.invalid("ZIP 损坏或压缩格式不受支持");}
+        }else{
+            byte[] content=file.getBytes();
+            if(content.length!=size)throw bad();
+            if(cityMap)CityMapArchive.read(content);
+            mapper.insertAsset(id,project,filename,kind,type,size,hash(content),content);
+        }
         return get(owner, project, id, false);
+    }
+
+    CityMapArchive.MapInfo cityInfo(Map<String,Object> asset){
+        requireCity(asset);
+        byte[] content=(byte[])asset.get("content");
+        return IndexedCityMap.indexed(asset)?IndexedCityMap.read(content).info():CityMapArchive.read(content).info();
+    }
+
+    byte[] cityRegion(Map<String,Object> asset,String region){
+        requireCity(asset);
+        byte[] content=(byte[])asset.get("content");
+        if(!IndexedCityMap.indexed(asset))return CityMapArchive.read(content).region(region);
+        return indexedEntry((String)asset.get("id"),IndexedCityMap.read(content).regionPath(region));
+    }
+
+    @Transactional(readOnly=true)
+    public byte[] cityEntry(long owner,String project,String id,String path){
+        var asset=get(owner,project,id,false);
+        requireCity(asset);
+        if(!IndexedCityMap.indexed(asset))throw new ServiceException("Map entry not found",404);
+        return indexedEntry(id,path);
+    }
+
+    byte[] indexedEntry(String id,String path){
+        var rows=mapper.selectMapEntry(id,path);
+        if(rows.isEmpty())throw new ServiceException("Map entry not found",404);
+        return (byte[])rows.getFirst().get("content");
+    }
+
+    private static void requireCity(Map<String,Object> asset){
+        if(!CityMapArchive.KIND.equals(asset.get("kind")))throw IndexedCityMap.invalid("请选择城市地图包");
     }
 
     @Transactional(readOnly=true)
@@ -102,7 +149,10 @@ public class AssetService
 
     public static String hash(byte[] bytes)
     {
-        try { return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes)); }
+        return HexFormat.of().formatHex(sha256().digest(bytes));
+    }
+    private static MessageDigest sha256(){
+        try { return MessageDigest.getInstance("SHA-256"); }
         catch(NoSuchAlgorithmException ex) { throw new IllegalStateException(ex); }
     }
     private static ServiceException bad() { return new ServiceException("Unsupported file kind or extension",400); }

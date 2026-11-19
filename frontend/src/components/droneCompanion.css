@@ -1,0 +1,22 @@
+.airtwin-drone{position:fixed;right:24px;bottom:48px;width:172px;z-index:80;user-select:none;-webkit-user-select:none;isolation:isolate;}
+.airtwin-drone[hidden]{display:none;}
+.drone-launch{position:relative;display:flex;flex-direction:column;align-items:center;width:100%;padding:0;border:0!important;background:none!important;touch-action:none;cursor:grab;filter:drop-shadow(0 7px 8px #0d394024);}
+.drone-launch:active,.is-dragging .drone-launch{cursor:grabbing;}
+.drone-art{display:block;width:172px;height:118px;overflow:visible;transition:filter .25s;}
+.drone-airframe{animation:airtwin-drone-hover 3.8s ease-in-out infinite;transform-origin:120px 80px;}
+.drone-propeller{transform-box:fill-box;transform-origin:center;animation:airtwin-rotor .22s linear infinite;}
+.drone-ground{animation:airtwin-drone-shadow 3.8s ease-in-out infinite;transform-origin:120px 145px;}
+.drone-core{animation:airtwin-core 2.4s ease-in-out infinite;}
+.drone-launch:hover .drone-art,.drone-launch:focus-visible .drone-art{filter:drop-shadow(0 0 8px #60f6db70);}
+.drone-launch:hover .drone-propeller{animation-duration:.12s;}
+.drone-utilities{display:flex;justify-content:flex-end;align-items:center;height:20px;padding:0 16px;color:var(--color-muted,#647b79);opacity:0;transition:opacity .2s;}.drone-utilities>span{display:flex;align-items:center;gap:4px;font-size:9px;}.drone-utilities button{display:grid;place-items:center;width:23px;height:23px;border-radius:50%;background:var(--bg-base,#fff);border:1px solid var(--border-base,#cfded8);}
+.airtwin-drone:hover .drone-utilities,.airtwin-drone:focus-within .drone-utilities{opacity:1;}
+.is-dragging .drone-airframe{animation-play-state:paused;transform:rotate(-4deg);}
+.drone-launch:focus-visible,.drone-docked:focus-visible,.drone-utilities button:focus-visible{outline:2px solid #2aaf99;outline-offset:4px;border-radius:12px;}
+.is-docked{width:172px;display:flex;justify-content:flex-end;}.drone-docked{display:flex;gap:5px;align-items:center;padding:9px 11px;border:1px solid var(--border-base,#cfded8);border-radius:24px;background:var(--bg-base,#fff);color:var(--color-primary,#35664d);box-shadow:0 3px 12px #12352c12;font-size:10px;}
+@keyframes airtwin-drone-hover{0%,100%{transform:translateY(0) rotate(-1deg);}50%{transform:translateY(-8px) rotate(1deg);}}
+@keyframes airtwin-drone-shadow{0%,100%{opacity:.8;transform:scaleX(1);}50%{opacity:.4;transform:scaleX(.83);}}
+@keyframes airtwin-rotor{to{transform:rotate(360deg);}}
+@keyframes airtwin-core{0%,100%{opacity:.55;}50%{opacity:1;}}
+@media(prefers-reduced-motion:reduce){.airtwin-drone *{animation:none!important;transition:none!important;}}
+@media(max-width:800px){.airtwin-drone{right:10px;bottom:90px;width:142px;}.drone-art{width:142px;height:98px;}.drone-utilities{opacity:1;}}

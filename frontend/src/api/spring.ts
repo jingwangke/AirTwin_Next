@@ -1,8 +1,8 @@
 // Spring/RuoYi protocol. Never fall back to mock data after a real request fails.
 export interface Page<T> { rows: T[]; total: number }
-export interface Project { id: string; name: string }
+export interface Project { id: string; name: string; owner_id?:number }
 export interface Scene { id: string; name: string; current_version: number }
-export interface Job { id: string; kind: string; state: string; progress: number; scene_id?:string; scene_version?:number; record_id?:string; run_number?:number; error_message?: string; result?: unknown; stage?: string; stageProgress?: number; radioJobId?: string; created_at?:string; updated_at?:string }
+export interface Job { submission_source?: 'AGENT'|'PLATFORM'; id: string; kind: string; state: string; progress: number; scene_id?:string; scene_version?:number; record_id?:string; run_number?:number; error_message?: string; result?: unknown; stage?: string; stageProgress?: number; radioJobId?: string; created_at?:string; updated_at?:string }
 export interface Captcha { uuid: string; img: string; captchaEnabled: boolean }
 export class ServiceError extends Error { constructor(message: string, public code: number) { super(message) } }
 let token = '' // Memory only: no tokens in URLs, persistent storage or console logs.
@@ -37,12 +37,13 @@ export async function springEvents(path:string, signal:AbortSignal, onEvent:(dat
   } finally {await reader.cancel().catch(()=>{});reader.releaseLock()}
 }
 export function clearSession() { token = ''; window.dispatchEvent(new Event('airtwin-signout')) }
-export async function spring<T>(path: string, options: RequestInit = {}): Promise<T> {
+export async function spring<T>(path: string, request: RequestInit & {timeoutMs?:number} = {}): Promise<T> {
+  const {timeoutMs=20000,...options}=request
   const controller = new AbortController()
   const abort = () => controller.abort()
   options.signal?.addEventListener('abort', abort, { once: true })
   if (options.signal?.aborted) abort()
-  const timeout = setTimeout(abort, 20000)
+  const timeout = setTimeout(abort, timeoutMs)
   try {
     const response = await fetch(`/spring${path}`, { ...options, signal: controller.signal,
       headers: { Accept: 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}),
@@ -50,6 +51,7 @@ export async function spring<T>(path: string, options: RequestInit = {}): Promis
     const text = await response.text()
     if(response.status===403 && text.includes('Invalid CORS request'))throw new ServiceError('请求来源被后端拒绝：请将当前浏览器地址加入 ALLOWED_ORIGINS 并重新创建 API 容器',403)
     if(response.status===429)throw new ServiceError('请求过于频繁，请稍后重试',429)
+    if(response.status===413)throw new ServiceError('上传文件超过服务器大小限制',413)
     let data:unknown
     try { data=JSON.parse(text) } catch { throw new ServiceError(`接口返回非 JSON 响应（HTTP ${response.status}），请检查代理或后端日志`,response.status) }
     if (!data || typeof data !== 'object' || !('code' in data) || typeof data.code !== 'number') throw new ServiceError('接口响应不符合 Spring 协议', response.status)
@@ -72,7 +74,7 @@ export async function login(username: string, password: string, code: string, uu
 }
 export async function logout() { await spring('/logout', { method: 'POST' }); clearSession() }
 // Asset content is binary, not the usual AjaxResult envelope. Keep authentication in headers.
-export async function springAsset(path:string, signal?:AbortSignal):Promise<ArrayBuffer> {
+export async function springAsset(path:string, signal?:AbortSignal,maxBytes=5_000_000):Promise<ArrayBuffer> {
   const controller=new AbortController(), abort=()=>controller.abort()
   signal?.addEventListener('abort',abort,{once:true});if(signal?.aborted)abort()
   const timeout=setTimeout(abort,20000)
@@ -84,8 +86,10 @@ export async function springAsset(path:string, signal?:AbortSignal):Promise<Arra
       const value=await response.clone().json()
       if(typeof value.code==='number'&&value.code!==200){if(value.code===401)clearSession();throw new Error(value.msg||'建筑文件读取失败')}
     }
+    const size=Number(response.headers.get('content-length'))
+    if(size>maxBytes)throw new Error('建筑资源超过显示大小限制')
     const data=await response.arrayBuffer()
-    if(data.byteLength>5000000)throw new Error('建筑文件超过 5 MB 显示限制')
+    if(data.byteLength>maxBytes)throw new Error('建筑资源超过显示大小限制')
     return data
   } finally {clearTimeout(timeout);signal?.removeEventListener('abort',abort)}
 }

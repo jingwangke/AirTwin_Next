@@ -12,7 +12,7 @@ resource.setrlimit(resource.RLIMIT_AS, (memory,memory))
 resource.setrlimit(resource.RLIMIT_CPU,(180,180))
 resource.setrlimit(resource.RLIMIT_FSIZE,(LIMITS['maxResultBytes'],LIMITS['maxResultBytes']))
 
-from engine import execute
+from engine import execute  #先设置资源限制，再导入计算引擎
 
 def progress(value): print(json.dumps({"progress":value}),flush=True)
 

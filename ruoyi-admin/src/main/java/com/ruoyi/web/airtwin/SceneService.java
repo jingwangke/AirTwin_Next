@@ -19,9 +19,10 @@ import com.ruoyi.common.exception.ServiceException;
 public class SceneService
 {
     private final AirTwinSceneMapper mapper;
+    private final AssetService fileAssets;
     private final JsonMapper json = JsonMapper.builder().build();
 
-    public SceneService(AirTwinSceneMapper mapper) { this.mapper = mapper; }
+    public SceneService(AirTwinSceneMapper mapper,AssetService fileAssets) { this.mapper = mapper;this.fileAssets=fileAssets; }
 
     private void project(long owner, String projectId, boolean lock)
     {
@@ -79,13 +80,12 @@ public class SceneService
             var asset=assets.get(0);
             cityMap=CityMapArchive.KIND.equals(asset.get("kind"));
             if (cityMap) {
-                var archive=CityMapArchive.read((byte[])asset.get("content"));
                 var settings=document.geometrySettings();
                 if (CityMapArchive.MAP_BOUNDS.equals(document.cityMapRegion())) {
-                    if (!archive.contains(document.bounds())||!CityMapArchive.TILE_GEOMETRY.equals(settings))
+                    if (!CityMapArchive.contains(fileAssets.cityInfo(asset),document.bounds())||!CityMapArchive.TILE_GEOMETRY.equals(settings))
                         throw new ServiceException("仿真范围必须在地图覆盖内，且宽、长至少为 10 米",400);
                 } else {
-                    byte[] geometry=archive.region(document.cityMapRegion());
+                    byte[] geometry=fileAssets.cityRegion(asset,document.cityMapRegion());
                     var preview=BuildingImportPreview.preview(geometry,settings==null?"":settings.heightField());
                     if (!preview.get("bounds").equals(document.bounds()) || !preview.get("geometrySettings").equals(settings))
                         throw new ServiceException("仿真区域范围和坐标设置必须与所选地图区域一致",400);
@@ -102,6 +102,26 @@ public class SceneService
         catch (NoSuchAlgorithmException ex) { throw new IllegalStateException(ex); }
         mapper.insertRevision(id, version, content, hash, owner);
         if (document.buildingAssetId()!=null) mapper.insertRevisionAsset(id, version, document.buildingAssetId());
+    }
+
+    void validateComputeArea(long owner,String project,SceneModels.Document document){
+        if(!CityMapArchive.MAP_BOUNDS.equals(document.cityMapRegion()))return;
+        var meta=fileAssets.get(owner,project,document.buildingAssetId(),false);
+        if(IndexedCityMap.indexed(meta)){
+            var asset=fileAssets.get(owner,project,document.buildingAssetId(),true);
+            IndexedCityMap.read((byte[])asset.get("content")).computeTiles(document.bounds());
+        }
+    }
+
+    byte[] computeAsset(Map<String,Object> asset){
+        byte[] bytes=(byte[])asset.get("content");
+        if(!CityMapArchive.KIND.equals(asset.get("kind")))return bytes;
+        String region=(String)asset.get("city_map_region");
+        if(!CityMapArchive.MAP_BOUNDS.equals(region))return fileAssets.cityRegion(asset,region);
+        if(!IndexedCityMap.indexed(asset))return bytes;
+        var bounds=json.readValue((String)asset.get("scene_bounds"),SceneModels.Bounds.class);
+        String id=(String)asset.get("id");
+        return IndexedCityMap.read(bytes).computeArchive(bounds,path->fileAssets.indexedEntry(id,path));
     }
 
     @Transactional(readOnly=true)

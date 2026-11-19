@@ -46,7 +46,7 @@ services:
       BOOTSTRAP_ADMIN_PASSWORD: ${BOOTSTRAP_ADMIN_PASSWORD:?Run scripts/init-env.ps1 first}
       ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-http://localhost:5173}
       ASSET_MAX_PROJECT_FILES: ${ASSET_MAX_PROJECT_FILES:-100}
-      ASSET_MAX_PROJECT_BYTES: ${ASSET_MAX_PROJECT_BYTES:-100000000}
+      ASSET_MAX_PROJECT_BYTES: ${ASSET_MAX_PROJECT_BYTES:-1000000000}
     volumes:
       - artifacts:/app/runtime/uploads
       - logs:/app/runtime/logs
