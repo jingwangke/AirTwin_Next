@@ -15,7 +15,7 @@ public final class MapperContractCheck
 
     public static void main(String[] args) throws Exception
     {
-        for (String name : new String[]{"Project", "Scene", "Asset", "Job", "Health", "Agent"})
+        for (String name : new String[]{"Project", "Scene", "Asset", "Job", "Health", "Agent", "Capacity", "Import", "Budget"})
         {
             String resource = "mapper/airtwin/AirTwin" + name + "Mapper.xml";
             try (InputStream stream = MapperContractCheck.class.getClassLoader().getResourceAsStream(resource))
@@ -36,16 +36,32 @@ public final class MapperContractCheck
                 }
                 BoundSql sql = CONFIG.getMappedStatement(id).getBoundSql(parameters);
                 for (var binding : sql.getParameterMappings())
-                    require(parameters.containsKey(binding.getProperty()), "Unbound parameter: " + id + "/" + binding.getProperty());
+                    require(parameters.containsKey(binding.getProperty().split("\\.")[0]), "Unbound parameter: " + id + "/" + binding.getProperty());
                 require(!sql.getSql().contains("${"), "Unsafe interpolation: " + id);
             }
         }
         require(sql("Agent.next",Map.of()).contains("FOR UPDATE SKIP LOCKED"),"Agent claim concurrency");
+        for(Class<?> service:new Class<?>[]{JobService.class,AgentService.class}){
+            var method=service==JobService.class?service.getMethod("claim",boolean.class):service.getMethod("claim");
+            require(method.getAnnotation(org.springframework.transaction.annotation.Transactional.class).isolation()==org.springframework.transaction.annotation.Isolation.READ_COMMITTED,"Queue claim isolation: "+service.getSimpleName());
+        }
+        require(WorkerPresenceService.class.getMethod("seen",String.class,boolean.class).getAnnotation(org.springframework.transaction.annotation.Transactional.class).propagation()==org.springframework.transaction.annotation.Propagation.REQUIRES_NEW,"Presence commits outside queue transactions");
+        require(sql("Job.touchComputeWorker",Map.of()).contains("VALUES(?,?,CURRENT_TIMESTAMP(3))"),"Presence row keyed by worker identity");
         require(sql("Agent.leased",Map.of()).contains("lease_until>CURRENT_TIMESTAMP(3) FOR UPDATE"),"Agent lease fencing");
         require(sql("Agent.find",Map.of("lock",true)).contains("owner_id=? AND project_id=? FOR UPDATE"),"Agent ownership and locks");
         for(String method:new String[]{"Job.selectJob","Job.selectJobs","Job.selectRecordRuns"})
             require(sql(method,Map.of()).contains("submission_source"),"Persisted submission provenance: "+method);
         require(sql("Agent.markJobSource",Map.of()).contains("WHERE id=? AND project_id=? AND created_by=?"),"Agent source update is owner scoped");
+        require(sql("Agent.saveOperation",Map.of()).contains("lease_token=NULL"),"Operation preview releases lease");
+        require(sql("Agent.finishOperation",Map.of()).contains("operation_result=?"),"Operation receipt persists for idempotent confirmation");
+        require(sql("Agent.list",Map.of()).contains("deleted_at IS NULL"),"Deleted conversations remain hidden after refresh");
+        require(sql("Agent.list",Map.of()).contains("newer.turn_number>at_agent_run.turn_number"),"List latest turn per conversation");
+        for(String method:new String[]{"Agent.conversation","Agent.turns","Agent.memory"})
+            require(sql(method,Map.of()).contains("owner_id=? AND project_id=?"),"Conversation ownership: "+method);
+        require(sql("Agent.turns",Map.of("before",3)).contains("turn_number<?"),"History has bounded cursor pagination");
+        require(sql("Agent.memory",Map.of()).contains("ORDER BY turn_number DESC LIMIT 8"),"Memory is bounded to recent scoped turns");
+        String deleteChat=sql("Agent.deleteConversation",Map.of());
+        require(deleteChat.startsWith("UPDATE at_agent_run SET deleted_at=")&&deleteChat.contains("conversation_id=? AND owner_id=? AND project_id=? AND deleted_at IS NULL"),"Conversation deletion is owner/project scoped, idempotent and retains computation provenance");
         String unlocked = sql("Job.selectOwnedProject", Map.of("lock",false));
         require(sql("Project.lockProject",Map.of()).contains("owner_id=? FOR UPDATE"), "Project delete ownership and lock");
         require(sql("Project.deletionSummary",Map.of()).contains("state NOT IN ('SUCCEEDED','FAILED','CANCELLED')"), "Deletion blocks non-terminal jobs");

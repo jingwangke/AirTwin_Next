@@ -19,7 +19,7 @@ import { stationShortLabels } from '../api/mapLabelLayout';
 import { renderMapLabels, type MapLabel } from './scene/MapLabels';
 import { MapOrientation, updateMapOrientation } from './scene/MapOrientation';
 import { radioDepthRange } from '../api/radioCameraDepth';
-import { CAMPUS_BUILDING_HEIGHT_SCALE, campusCameraPose, createCampusBackdrop, scaleCampusBuildingHeight, type CampusViewMode } from './scene/CampusView';
+import { CAMPUS_BUILDING_HEIGHT_SCALE, campusCameraPose, citySelectionCameraPose, createCampusBackdrop, scaleCampusBuildingHeight, type CampusViewMode } from './scene/CampusView';
 import { bindCampusNavigation } from './scene/CampusNavigation';
 import { hasGuangzhouContext, loadGuangzhouContext } from './scene/GuangzhouContext';
 import type { CityMap } from '../api/cityMapArchive';
@@ -31,6 +31,9 @@ const BuildingScene = defineComponent((props: {
     document: SceneDocument;
     version: number;
     cityPreviewMap?:CityMap;
+    focusBounds?:LocalRegionBoundary;
+    viewReset?:number;
+    onBrowseScene?:()=>void;
     regionBoundary?:LocalRegionBoundary|true;
     pickingRegion?:boolean;
     onRegionDraw?:(range:GeographicBounds)=>void;
@@ -60,6 +63,7 @@ const BuildingScene = defineComponent((props: {
     const contextLoaded=shallowRef(false);
     let applyView:undefined|((mode:CampusViewMode)=>void);
     let applyDragMode:undefined|((pan:boolean)=>void);
+    let applyPickingMode:undefined|((active:boolean)=>void);
     function selectView(mode:CampusViewMode) {
         viewMode.value=mode;
         applyView?.(mode);
@@ -87,8 +91,8 @@ const BuildingScene = defineComponent((props: {
         // Keep the outline in world coordinates while its width stays in screen pixels.
         const z=.6;
         const geometry=new LineGeometry().setPositions([x0,y0,z,x1,y0,z,x1,y1,z,x0,y1,z,x0,y0,z]);
-        const casing=new LineMaterial({color:0xe7f1ed,linewidth:4,transparent:true,opacity:.8,depthWrite:false});
-        const stroke=new LineMaterial({color:0x2d6b51,linewidth:2,transparent:true,opacity:.95,depthWrite:false});
+        const casing=new LineMaterial({color:0xe7f1ed,linewidth:4,transparent:true,opacity:.8,depthWrite:false,depthTest:false});
+        const stroke=new LineMaterial({color:0x2d6b51,linewidth:2,transparent:true,opacity:.95,depthWrite:false,depthTest:false});
         const edge=new THREE.Group();edge.name='simulation-region-boundary';
         const outer=new Line2(geometry,casing),inner=new Line2(geometry,stroke);
         outer.renderOrder=3;inner.renderOrder=4;
@@ -99,7 +103,9 @@ const BuildingScene = defineComponent((props: {
     let dragStart:{id:number;point:THREE.Vector3}|null=null;
     const ray=new THREE.Raycaster(), groundPlane=new THREE.Plane(new THREE.Vector3(0,0,1),0);
     function clearRegionDrag(){dragStart=null;outline.value='';}
-    watch(()=>props.pickingRegion,clearRegionDrag);
+    watch(()=>props.pickingRegion,active=>{clearRegionDrag();applyPickingMode?.(!!active);if(active&&props.cityPreviewMap)selectView('overview');});
+    watch(()=>props.focusBounds,()=>{if(props.cityPreviewMap)selectView('overview');});
+    watch(()=>props.viewReset,()=>{if(props.cityPreviewMap)selectView('overview');});
     function pointerNdc(e:PointerEvent,canvas:HTMLCanvasElement) {
         const rect=canvas.getBoundingClientRect();
         if(!rect.width||!rect.height)return null;
@@ -110,6 +116,7 @@ const BuildingScene = defineComponent((props: {
         if(!live)return null;
         const ndc=pointerNdc(e,live.canvas);
         if(!ndc)return null;
+        live.camera.updateMatrixWorld();
         ray.setFromCamera(ndc,live.camera);
         const hit=ray.ray.intersectPlane(groundPlane,new THREE.Vector3());
         const {widthM,lengthM}=props.document.bounds;
@@ -119,6 +126,7 @@ const BuildingScene = defineComponent((props: {
     }
     function beginRegionDrag(e:PointerEvent) {
         if(e.button!==0||!e.isPrimary)return;
+        e.preventDefault();e.stopPropagation();
         const hit=groundPoint(e);
         if(!hit)return;
         const target=e.currentTarget as HTMLElement;
@@ -210,6 +218,8 @@ const BuildingScene = defineComponent((props: {
             camera.up.set(0, 0, 1);
             controls = new OrbitControls(camera, renderer.domElement);
             const orbit=controls, canvas=renderer.domElement;
+            applyPickingMode=active=>{orbit.enabled=!active;};
+            applyPickingMode(!!props.pickingRegion);
             stopNavigation=bindCampusNavigation(orbit,camera,canvas);
             applyDragMode=pan=>{
                 orbit.mouseButtons.LEFT=pan?THREE.MOUSE.PAN:THREE.MOUSE.ROTATE;
@@ -217,7 +227,7 @@ const BuildingScene = defineComponent((props: {
             };
             applyDragMode(panMode.value);
             controls.maxPolarAngle = Math.PI * .49;
-            controls.minDistance = Math.max(1, span * .015);
+            controls.minDistance = props.cityPreviewMap?10:Math.max(1, span * .015);
             controls.maxDistance = span * 8 + 20000;
             controls.addEventListener('change', () => { dirty = true; });
             const ambient=new THREE.HemisphereLight(0xf1f6ff, 0x7c8783, 1.6);
@@ -236,7 +246,7 @@ const BuildingScene = defineComponent((props: {
                 city.add(new THREE.Mesh(part,backdrop.buildings));
                 contextLoaded.value=true;
                 dirty=true;
-            },packagedMap,!!props.cityPreviewMap||props.document.cityMapRegion===CITY_MAP_BOUNDS,!!props.cityPreviewMap).catch(error=>{if(!contextAbort.signal.aborted)console.warn('City map context unavailable',error);});
+            },packagedMap,!!props.cityPreviewMap||props.document.cityMapRegion===CITY_MAP_BOUNDS,!!props.cityPreviewMap&&!props.focusBounds,props.cityPreviewMap?props.focusBounds:undefined).catch(error=>{if(!contextAbort.signal.aborted)console.warn('City map context unavailable',error);});
             // Keep the real ground's depth behavior without rendering a rectangular slab.
             const groundGeometry = new THREE.PlaneGeometry(w, l), groundMaterial = new THREE.MeshBasicMaterial({ colorWrite:false, side: THREE.DoubleSide });
             disposables.push(groundGeometry, groundMaterial);
@@ -311,7 +321,11 @@ const BuildingScene = defineComponent((props: {
                 const resultTop=props.flightFraming ? Math.max(tallest,props.flightFraming.topM)
                     : props.radioView ? props.document.bounds.maxAltitudeM+span*.15
                     : missionView.value ? props.document.bounds.maxAltitudeM : tallest;
-                const {target,position}=campusCameraPose(w,l,tallest,resultTop,camera.aspect,camera.fov,mode,geographicContext);
+                const focus=props.focusBounds;
+                const {target,position}=props.cityPreviewMap&&mode==='overview'
+                    ?citySelectionCameraPose(focus?focus.eastM-focus.westM:w,focus?focus.northM-focus.southM:l,
+                        camera.aspect,camera.fov,focus?.westM??0,focus?.southM??0)
+                    :campusCameraPose(w,l,tallest,resultTop,camera.aspect,camera.fov,mode,geographicContext);
                 const orbit=controls!;
                 const damping=orbit.enableDamping;
                 orbit.enableDamping=false;
@@ -400,8 +414,8 @@ const BuildingScene = defineComponent((props: {
         catch (error) {
             setRenderError(error instanceof Error ? error.message : '三维渲染初始化失败');
         }
-        return () => { contextAbort.abort(); stationEvents.abort(); contextLoaded.value=false; applyView=undefined; applyDragMode=undefined; setRuntime(null); cancelAnimationFrame(frame); observer?.disconnect(); stopNavigation?.(); controls?.dispose(); draftPins.forEach((label,id)=>clearDraft(id,label)); disposables.forEach(d => d.dispose()); renderer?.dispose(); renderer?.domElement.remove(); stations.forEach(({label})=>{mapLabels.delete(label);label.element.remove();}); };
-    }, () => [props.document, props.cityPreviewMap, geometry.data, geometry.isPending, geometry.isError, attempt.value]);
+        return () => { contextAbort.abort(); stationEvents.abort(); contextLoaded.value=false; applyView=undefined; applyDragMode=undefined; applyPickingMode=undefined; setRuntime(null); cancelAnimationFrame(frame); observer?.disconnect(); stopNavigation?.(); controls?.dispose(); draftPins.forEach((label,id)=>clearDraft(id,label)); disposables.forEach(d => d.dispose()); renderer?.dispose(); renderer?.domElement.remove(); stations.forEach(({label})=>{mapLabels.delete(label);label.element.remove();}); };
+    }, () => [props.document, props.cityPreviewMap, props.focusBounds, geometry.data, geometry.isPending, geometry.isError, attempt.value]);
     const error = computed(() => geometry.error || renderError.value);
     return () => {
         const detail=mapDetail.value;
@@ -412,8 +426,9 @@ const BuildingScene = defineComponent((props: {
       title="GlobalBuildingAtlas（Zhu 等）；截取五山周边，仅用于背景展示">城市背景：GlobalBuildingAtlas · CC BY-NC 4.0 / ODbL</a>}
     {((runtime.value&&!error.value)||slots.tools)&&<div class="campus-map-tools">
     {runtime.value&&!error.value&&<div class="campus-view-controls" role="group" aria-label="三维场景视角与操作">
-      <button type="button" class="btn secondary" aria-pressed={viewMode.value==='overview'} onClick={()=>selectView('overview')}>总览</button>
-      <button type="button" class="btn secondary" aria-pressed={viewMode.value==='perspective'} onClick={()=>selectView('perspective')}>近景</button>
+      {props.onBrowseScene&&<button type="button" class="btn secondary campus-scene-button" onClick={props.onBrowseScene}>场景</button>}
+      <button type="button" class="btn secondary" aria-pressed={viewMode.value==='overview'} onClick={()=>selectView('overview')}>{props.cityPreviewMap?'俯视':'总览'}</button>
+      <button type="button" class="btn secondary" aria-pressed={viewMode.value==='perspective'} onClick={()=>selectView('perspective')}>{props.cityPreviewMap?'倾斜':'近景'}</button>
       <button type="button" class="btn secondary campus-view-tool" aria-pressed={panMode.value} title={panMode.value?'恢复左键旋转':'启用左键平移（也可按住 Shift 拖动）'} aria-label="左键平移" onClick={togglePanMode}><Hand size={15} aria-hidden="true"/></button>
       <button type="button" class="btn secondary campus-view-tool" title="重置视角" aria-label="重置视角" onClick={()=>applyView?.(viewMode.value)}><RotateCcw size={15}/></button>
     </div>}
@@ -458,5 +473,5 @@ const BuildingScene = defineComponent((props: {
     {missionView.value && <MissionOverlay runtime={runtime.value} mapLabels={mapLabels} mission={props.mission} result={props.fleetResult} focusedId={props.focusedAircraft} trackLiftM={props.flightFraming?.liftM} onTime={props.onReplayTime} onReplan={props.onReplan} onWaypoint={openWaypoint}/>}
   </div>;
     };
-}, { name: "BuildingScene", props: ["project", "document", "version", "cityPreviewMap", "regionBoundary", "pickingRegion", "onRegionDraw", "onRegionCancel", "pickingStation", "onStationPlace", "onStationCancel", "onStationSelect", "stationDrafts", "hideBuildings", "radioView", "radioOverlay", "flightFraming", "mission", "fleetResult", "focusedAircraft", "onReplayTime", "onReplan"], inheritAttrs: false });
+}, { name: "BuildingScene", props: ["project", "document", "version", "cityPreviewMap", "focusBounds", "viewReset", "onBrowseScene", "regionBoundary", "pickingRegion", "onRegionDraw", "onRegionCancel", "pickingStation", "onStationPlace", "onStationCancel", "onStationSelect", "stationDrafts", "hideBuildings", "radioView", "radioOverlay", "flightFraming", "mission", "fleetResult", "focusedAircraft", "onReplayTime", "onReplan"], inheritAttrs: false });
 export default BuildingScene;

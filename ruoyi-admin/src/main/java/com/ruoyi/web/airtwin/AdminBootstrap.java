@@ -41,9 +41,9 @@ public class AdminBootstrap implements InitializingBean
         {
             return;
         }
-        if (password.length() < 12 || password.getBytes(StandardCharsets.UTF_8).length > 72)
+        if (password.length() < 6 || password.getBytes(StandardCharsets.UTF_8).length > 72)
         {
-            throw new IllegalStateException("BOOTSTRAP_ADMIN_PASSWORD must be at least 12 characters and at most 72 UTF-8 bytes");
+            throw new IllegalStateException("BOOTSTRAP_ADMIN_PASSWORD must be at least 6 characters and at most 72 UTF-8 bytes");
         }
         users.resetUserPwd(1L, new BCryptPasswordEncoder().encode(password));
     }

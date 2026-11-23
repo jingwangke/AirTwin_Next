@@ -1,12 +1,14 @@
-import { computed, defineComponent, reactive, shallowRef, watch } from 'vue';
+import { computed, defineComponent, reactive, shallowRef, watch, onScopeDispose } from 'vue';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query';
 import { MapPinPlus } from 'lucide-vue-next';
+import { uploadProjectAsset,type ImportJob } from '../api/assetUpload';
+import { AssetImportQueue } from './AssetImportQueue';
 import { FilePicker } from './FilePicker';
 import { pid, spring, type Page } from '../api/spring';
 import type { SceneDocument } from '../api/buildingGeometry';
 import { CITY_MAP_UPLOAD_BYTES, type CityMapInfo } from '../api/cityMapArchive';
 import { CITY_MAP_BOUNDS, containsRegion, parseRegionFile, regionFrame, type GeographicBounds } from '../api/cityMapRegion';
-import { applyStationEdits, stationAt, stationDraftMarker, stationEdits, type StationDraftMarker, type StationEdits, type StationGroundPoint } from '../api/sceneStationEdit';
+import { applyStationEdits, stationAt, stationDraftMarker, stationEdits, type StationDraftMarker, type StationEdits, type StationGroundPoint, type SceneSnapshot } from '../api/sceneStationEdit';
 
 interface Asset { id:string; filename:string; kind:string }
 type RegionFrame=Pick<SceneDocument,'bounds'|'geometrySettings'>;
@@ -36,6 +38,7 @@ function checkPickedStations(document:SceneDocument|null, drafts:PickedStation[]
 
 export const RegionImport = defineComponent((props: {
     project:string;
+    forCalculation?:boolean;
     scene?:string;
     version?:number;
     onMapSelected:(id:string)=>void;
@@ -48,8 +51,9 @@ export const RegionImport = defineComponent((props: {
     onPickStation?:(active:boolean)=>void;
     onStationMap?:(state:ImportStationMap|null)=>void;
     onClose:()=>void;
-    onSaved:(id:string)=>void;
+    onSaved:(id:string,snapshot:SceneSnapshot)=>void;
 }) => {
+    const uploadController=new AbortController();onScopeDispose(()=>uploadController.abort());
     const root=computed(()=>pid(props.project)), cache=useQueryClient();
     const mapMode=shallowRef<'city'|'legacy'>('city');
     const legacySource=shallowRef<'upload'|'existing'>('upload');
@@ -65,7 +69,7 @@ export const RegionImport = defineComponent((props: {
     const range=shallowRef<GeographicBounds|null>(null);
     const buildingUpload=shallowRef<{file:File;id:string}|null>(null);
     const stationUpload=shallowRef<{file:File;id:string}|null>(null);
-    const replacing=computed(()=>replace.value&&!!props.scene&&!!props.version);
+    const replacing=computed(()=>!props.forCalculation&&replace.value&&!!props.scene&&!!props.version);
     const assetKey=['region-assets',props.project];
     const files=reactive(useQuery({
         queryKey:assetKey,
@@ -177,7 +181,7 @@ export const RegionImport = defineComponent((props: {
         const body=new FormData();
         body.append('kind',kind);
         body.append('file',file);
-        return spring<Asset>(root.value+'/assets',{method:'POST',body,timeoutMs:city?600_000:undefined});
+        return uploadProjectAsset<Asset>(props.project,file,kind,uploadController.signal,job=>cache.setQueryData<ImportJob[]>(['asset-imports',props.project],old=>[job,...(old??[]).filter(item=>item.id!==job.id)]));
     }
     const mapUpload=reactive(useMutation({
         mutationFn:(file:File)=>upload(file,'CITY_MAP_ZIP'),
@@ -243,13 +247,13 @@ export const RegionImport = defineComponent((props: {
             document={...document,baseStations:[...document.baseStations,...merged]};
         }
         return replaceCurrent
-            ? spring<{id:string}>(currentPath,{method:'PUT',body:JSON.stringify({expectedVersion:props.version,document})})
-            : spring<{id:string}>(scenePath,{method:'POST',body:JSON.stringify(document)});
+            ? spring<SceneSnapshot>(currentPath,{method:'PUT',body:JSON.stringify({expectedVersion:props.version,document})})
+            : spring<SceneSnapshot>(scenePath,{method:'POST',body:JSON.stringify(document)});
     },onSuccess:saved=>{
         void cache.invalidateQueries({queryKey:['live-scenes',props.project]});
         void cache.invalidateQueries({queryKey:['live-scene',props.project]});
         void cache.invalidateQueries({queryKey:assetKey});
-        props.onSaved(saved.id);
+        props.onSaved(saved.id,saved);
     }}));
     const busy=computed(()=>mapUpload.isPending||save.isPending);
     const ready=computed(()=>mapMode.value==='city'?(scope.value==='preset'?!!chosenRegion.value:validFrame.value):
@@ -264,6 +268,7 @@ export const RegionImport = defineComponent((props: {
     },{immediate:true});
     return ()=> <section class="region-import-wizard">
         <h3>地图与仿真区域</h3>
+        <AssetImportQueue project={props.project} onReady={id=>{void files.refetch();selectMap(id);}}/>
         <fieldset class="region-import-fields" disabled={busy.value}>
             <div class="source-switch" role="group" aria-label="地图来源">
                 <button type="button" aria-pressed={mapMode.value==='city'} onClick={()=>chooseMode('city')}>城市地图</button>
@@ -359,7 +364,7 @@ export const RegionImport = defineComponent((props: {
             <FilePicker label="基站文件" hint="Excel 工作簿 · .xlsx · 最大 5 MB" accept=".xlsx" file={stations.value}
                 disabled={!!pickedStations.value.length} onChange={file=>{stations.value=file;props.onPickStation?.(false);save.reset();}}/>
             {mapMode.value==='city'&&stations.value&&<button type="button" class="btn secondary" onClick={()=>{stations.value=null;save.reset();}}>移除基站文件</button>}
-            {props.scene&&<label><span><input type="checkbox" checked={replace.value} onChange={(e:Event)=>{
+            {props.scene&&!props.forCalculation&&<label><span><input type="checkbox" checked={replace.value} onChange={(e:Event)=>{
                 replace.value=(e.target as HTMLInputElement).checked;save.reset();
             }}/> 更新当前区域，保留历史计算</span></label>}
             {reuseStations.value&&<small>区域原点和范围一致时，不选择文件可沿用当前基站。</small>}
@@ -367,9 +372,9 @@ export const RegionImport = defineComponent((props: {
             {replacing.value&&<small>保存将生成新区域版本，历史计算仍关联原版本。</small>}
         </fieldset>
         {error.value&&<p role="alert" class="live-error">{error.value instanceof Error?error.value.message:'导入失败'}</p>}
-        <div class="live-actions"><button type="button" class="btn secondary" disabled={busy.value} onClick={props.onClose}>取消</button>
+        <div class="live-actions"><button type="button" class="btn secondary" disabled={save.isPending} onClick={props.onClose}>{mapUpload.isPending?'返回':'取消'}</button>
             <button type="button" class="btn primary" disabled={busy.value||!ready.value||!!props.pickingRange||!!props.pickingStation||checkedStations.value.some(entry=>!!entry.error)}
-                onClick={()=>save.mutate()}>{save.isPending?'正在保存…':'保存仿真区域'}</button></div>
+                onClick={()=>save.mutate()}>{save.isPending?'正在保存…':props.forCalculation?'保存区域并继续配置':'保存仿真区域'}</button></div>
     </section>;
-},{name:'RegionImport',props:['project','scene','version','onMapSelected','drawnRange','pickingRange','onPickRange','currentDocument','stationPoint',
+},{name:'RegionImport',props:['project','forCalculation','scene','version','onMapSelected','drawnRange','pickingRange','onPickRange','currentDocument','stationPoint',
     'pickingStation','onPickStation','onStationMap','onClose','onSaved'],inheritAttrs:false});

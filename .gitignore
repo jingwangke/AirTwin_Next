@@ -41,6 +41,8 @@ nbdist/
 *.log
 *.xml.versionsBackup
 *.swp
+__pycache__/
+*.py[cod]
 .env
 runtime/
 backups/

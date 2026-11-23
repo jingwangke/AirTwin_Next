@@ -2,7 +2,7 @@
 DELETE FROM sys_user_role WHERE user_id <> 1;
 DELETE FROM sys_user_post WHERE user_id <> 1;
 DELETE FROM sys_user WHERE user_id <> 1;
-UPDATE sys_user SET password='!AIRTWIN_UNINITIALIZED!', nick_name='AirTwin Administrator',
+UPDATE sys_user SET user_name='airtwin', password='!AIRTWIN_UNINITIALIZED!', nick_name='AirTwin Administrator',
   email='', phonenumber='', avatar='' WHERE user_id=1;
 UPDATE sys_config SET config_value='false' WHERE config_key='sys.account.registerUser';
 UPDATE sys_config SET config_value='' WHERE config_key='sys.user.initPassword';

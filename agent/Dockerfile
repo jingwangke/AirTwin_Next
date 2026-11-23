@@ -4,6 +4,7 @@ COPY compute/requirements.txt /tmp/requirements.txt
 RUN pip install --no-cache-dir -r /tmp/requirements.txt && useradd --uid 10003 --no-create-home agent
 COPY compute/*.py compute/radio_limits.json /engine/
 COPY agent/ /app/
+COPY ruoyi-admin/src/main/resources/agent-models.json /app/models.json
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PYTHONPATH=/engine
 USER agent
 CMD ["python", "worker.py"]

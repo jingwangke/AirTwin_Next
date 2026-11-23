@@ -1,0 +1,6 @@
+[
+  {"id":"default","provider":"DeepSeek","url":"https://api.deepseek.com/chat/completions","modelEnv":"AGENT_MODEL","urlEnv":"AGENT_MODEL_URL","keyEnv":"AGENT_MODEL_KEY","tokenParameter":"max_tokens","options":{"thinking":{"type":"disabled"}}},
+  {"id":"openai","provider":"OpenAI","url":"https://api.openai.com/v1/chat/completions","modelEnv":"AGENT_OPENAI_MODEL","urlEnv":"AGENT_OPENAI_URL","keyEnv":"AGENT_OPENAI_KEY","tokenParameter":"max_completion_tokens","options":{"parallel_tool_calls":false}},
+  {"id":"qwen","provider":"通义千问","url":"","modelEnv":"AGENT_QWEN_MODEL","urlEnv":"AGENT_QWEN_URL","keyEnv":"AGENT_QWEN_KEY","tokenParameter":"max_tokens","options":{"enable_thinking":false}},
+  {"id":"custom","provider":"自定义","url":"","modelEnv":"AGENT_CUSTOM_MODEL","urlEnv":"AGENT_CUSTOM_URL","keyEnv":"AGENT_CUSTOM_KEY","tokenParameter":"max_tokens","options":{}}
+]

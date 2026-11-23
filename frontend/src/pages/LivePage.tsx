@@ -36,10 +36,13 @@ import type { SceneSnapshot } from '../api/sceneStationEdit';
 import { RegionImport, type ImportStationMap } from '../components/RegionImport';
 
 import type { InspectionMission } from '../api/inspectionMission';
-import { NewCalculationDialog, calculationKinds } from '../components/NewCalculationDialog';
+import { NewCalculationDialog, calculationKinds, type CalculationKind } from '../components/NewCalculationDialog';
 import { SavedTaskSetup } from '../components/SavedTaskSetup';
-import { Layers, Map, Plus, RefreshCw, LogOut, Moon, Sun, FolderOpen, Trash2, Square, SlidersHorizontal, ChartNoAxesColumnIncreasing, X } from "lucide-vue-next";
+import { Navigation2, Sparkles, Layers, Map, Plus, RefreshCw, LogOut, Moon, Sun, FolderOpen, Trash2, Square, SlidersHorizontal, ChartNoAxesColumnIncreasing, X } from "lucide-vue-next";
 import './live.css';
+import './workbench.css';
+import './flightHeader.css';
+const HeaderDrone=defineAsyncComponent(()=>import('../components/DroneModel'));
 const BuildingScene = defineAsyncComponent(() => import('../components/BuildingScene'));
 const AgentPanel = defineAsyncComponent(() => import('../components/AgentPanel').then(module=>module.AgentPanel));
 const CityMapPreview=defineAsyncComponent(()=>import('../components/CityMapPreview').then(module=>module.CityMapPreview));
@@ -129,10 +132,11 @@ const LiveWorkspace = defineComponent((props: {}, { slots }) => {
             }}><label>项目名称<input autofocus required maxlength={100} value={name.value} onInput={(e: any) => setName(e.target.value)} placeholder="例如：五山校区研究"/></label><Feedback error={create.error}/><div class="live-actions"><button class="btn primary" disabled={create.isPending || !name.value.trim()}>{create.isPending ? '创建中…' : '创建并进入'}</button><button type="button" disabled={create.isPending} onClick={async () => setCreating(false)}>取消</button></div></form>}</section>);
     return () => {
         return <div class="app-shell live-shell">
-    <header class="topbar"><div class="brand"><Layers size={25}/><b class="brand-name">AirTwin</b><span class="brand-caption">低空数字孪生系统</span></div>
+    <header class="topbar flight-header"><div class="brand"><span class="header-drone-model" aria-hidden="true"><HeaderDrone active animated={false}/></span><div class="flight-brand-copy"><b class="brand-name">AirTwin</b><span class="brand-caption">无人机 · 低空数字孪生</span></div></div>
+      <svg class="header-flightpath" viewBox="0 0 900 72" preserveAspectRatio="none" aria-hidden="true"><path d="M0 54h150l42-32h220l58 26h245l45-28h140"/><circle cx="192" cy="22" r="4"/><circle cx="470" cy="48" r="4"/><circle cx="760" cy="20" r="4"/></svg>
       <div id="workbench-header" class="workbench-header">{!project.value&&<span class="top-status">{projects.isPending?'正在加载项目…':'未选择项目'}</span>}</div>
       <button class="btn secondary" aria-label="退出登录" disabled={signout.isPending} onClick={async () => signout.mutate()}><LogOut size={15}/><span>退出</span></button></header>
-    {project.value ? <ProjectWorkbench key={project.value} project={project.value} projectName={projects.data?.rows.find(p=>p.id===project.value)?.name ?? '项目'} ownerId={projects.data?.rows.find(p=>p.id===project.value)?.owner_id} projectControls={projectControls.value} grants={grants.isError?undefined:grants.data}/> : <div class="workspace"><aside class="sidebar live-scroll">{projectControls.value}<div class="side-section">项目资源</div><p>项目创建后，可导入区域并查看计算记录。</p></aside><main class="center"><header class="canvas-toolbar"><Map size={16}/> 区域工作空间</header><section class="map-panel"><div class="map-placeholder"><FolderOpen size={28}/><h2>{projects.isPending ? '正在加载工作台' : projects.isError ? '项目列表暂时不可用' : '工作台已就绪'}</h2><p>{projects.isPending ? '正在读取已有项目。' : projects.isError ? '请在左侧重试加载项目。' : '从左侧新建项目，再导入建筑和基站。'}</p></div></section></main><aside class="inspector live-scroll"><h3>场景数据</h3><p>创建项目后，即可导入仿真区域、计算无线覆盖和规划航线。</p></aside></div>}
+    {project.value ? <ProjectWorkbench key={project.value} project={project.value} projectName={projects.data?.rows.find(p=>p.id===project.value)?.name ?? '项目'} onSelectProject={(id:string)=>setProject(id)} ownerId={projects.data?.rows.find(p=>p.id===project.value)?.owner_id} projectControls={projectControls.value} grants={grants.isError?undefined:grants.data}/> : <div class="workspace"><aside class="sidebar live-scroll">{projectControls.value}<div class="side-section">项目资源</div><p>项目创建后，可导入区域并查看计算记录。</p></aside><main class="center"><header class="canvas-toolbar"><Map size={16}/> 区域工作空间</header><section class="map-panel"><div class="map-placeholder"><FolderOpen size={28}/><h2>{projects.isPending ? '正在加载工作台' : projects.isError ? '项目列表暂时不可用' : '工作台已就绪'}</h2><p>{projects.isPending ? '正在读取已有项目。' : projects.isError ? '请在左侧重试加载项目。' : '从左侧新建项目，再导入建筑和基站。'}</p></div></section></main><aside class="inspector live-scroll"><h3>场景数据</h3><p>创建项目后，即可导入仿真区域、计算无线覆盖和规划航线。</p></aside></div>}
     <footer class="statusbar"><span>AirTwin 仿真平台</span><span>仿真结果仅供研究分析，不作为飞行放行依据。</span><Feedback error={signout.error}/></footer>
   </div>;
     };
@@ -149,6 +153,7 @@ const ProjectWorkbench = defineComponent((props: {
     project: string;
     projectName: string;
     ownerId?: number;
+    onSelectProject?:(id:string)=>void;
     projectControls: VNodeChild;
     grants?: readonly string[];
 }, { slots }) => {
@@ -158,7 +163,7 @@ const ProjectWorkbench = defineComponent((props: {
     const canDeleteRecord=computed(()=>canOperate(props.grants,operation.deleteRecord));
     const contextSection=shallowRef<'scene'|'setup'|'summary'>('scene');
     const agentOpen=shallowRef(false);
-    const newCalculation=shallowRef<{scene:string;version:number;name:string}|null>(null);
+    const newCalculation=shallowRef<{scene:string;version:number;name:string;kind:CalculationKind|'';importing:boolean;origin?:Job}|null>(null);
     const missionPreview=shallowRef<InspectionMission|null>(null);
     const lastViewedJobId=shallowRef('');
     const drawer=shallowRef<'none'|'resources'|'context'>('none');
@@ -187,7 +192,7 @@ const ProjectWorkbench = defineComponent((props: {
     }
     watch(importOpen,open=>{if(!open)setCityImportMap('');},{flush:'sync'});
     const cityOverview=computed(()=>mode.value==='browse'&&importOpen.value&&contextSection.value==='scene'?cityImportAsset.value:'');
-    watchLifecycle(() => setImportOpen(false), () => [scene.value]);
+    watchLifecycle(() => {if(!newCalculation.value?.importing)setImportOpen(false);}, () => [scene.value]);
     const initialRegionSelected = shallowRef(false);
     const scenes = reactive(useQuery(computed(() => ({ queryKey: ['live-scenes', props.project], queryFn: ({ signal }: {
             signal: AbortSignal;
@@ -195,7 +200,7 @@ const ProjectWorkbench = defineComponent((props: {
     const pinnedVersion=shallowRef<number>();
     const selected = computed(() => scenes.data?.rows.find(s => s.id === scene.value));
     const version=computed(()=>pinnedVersion.value ?? selected.value?.current_version);
-    function closeNewCalculation() {newCalculation.value=null;missionPreview.value=null;}
+    function closeNewCalculation() {const importing=newCalculation.value?.importing;newCalculation.value=null;missionPreview.value=null;if(importing)setImportOpen(false);}
     function clearContext() {
         pinnedVersion.value=undefined;setJobId('');setQuickTarget(null);setView('scene');
         contextSection.value='scene';closeNewCalculation();setImportOpen(false);setSceneJson('');
@@ -208,14 +213,38 @@ const ProjectWorkbench = defineComponent((props: {
         regionSection.value='overview';
     }
     function openNewCalculation() {
+        if(!canSubmit.value||newCalculation.value)return;
         const region=selected.value;
-        if(!region||!canSubmit.value||newCalculation.value)return;
-        newCalculation.value={scene:region.id,version:region.current_version,name:region.name};
+        newCalculation.value={scene:region?.id??'',version:region?.current_version??0,name:region?.name??'',kind:'',importing:false,origin:selectedJob.value};
     }
-    watch(canSubmit,allowed=>{if(!allowed){closeNewCalculation();if(contextSection.value==='setup')contextSection.value=jobId.value?'summary':'scene';}});
+    function selectCalculationRegion(id:string) {
+        const draft=newCalculation.value, region=scenes.data?.rows.find(row=>row.id===id);
+        if(!draft||draft.importing)return;
+        missionPreview.value=null;
+        newCalculation.value={...draft,scene:region?.id??'',version:region?.current_version??0,name:region?.name??''};
+    }
     function openImport() {
-        currentRegion(scene.value);drawer.value='context';setImportOpen(true);
-        void jobs.refetch();
+        const draft=newCalculation.value;
+        if(!draft||draft.importing)return;
+        newCalculation.value={...draft,importing:true};missionPreview.value=null;
+        setJobId('');if(draft.scene)setScene(draft.scene);pinnedVersion.value=draft.scene?draft.version:undefined;setView('scene');resetStationMap();
+        contextSection.value='scene';drawer.value='context';setImportOpen(true);
+    }
+    function resumeCalculationImport(saved?:SceneSnapshot) {
+        const draft=newCalculation.value;
+        if(!draft?.importing){setImportOpen(false);if(saved)currentRegion(saved.id);return;}
+        setImportOpen(false);
+        if(draft.origin)openJob(draft.origin);else currentRegion(draft.scene);
+        if(saved){
+            cache.setQueryData(['live-scene',props.project,saved.id,saved.version],saved);
+            cache.setQueryData<Page<Scene>>(['live-scenes',props.project],list=>{
+                if(!list)return {rows:[{id:saved.id,name:saved.document.name,current_version:saved.current_version}],total:1};
+                const exists=list.rows.some(row=>row.id===saved.id);
+                const row={id:saved.id,name:saved.document.name,current_version:saved.current_version};
+                return {...list,rows:exists?list.rows.map(item=>item.id===saved.id?row:item):[...list.rows,row],total:list.total+(exists?0:1)};
+            });
+        }
+        newCalculation.value={...draft,importing:false,...(saved?{scene:saved.id,version:saved.version,name:saved.document.name}:{})};
     }
     function toggleDrawer(target:'resources'|'context') {
         drawer.value=drawer.value===target?'none':target;
@@ -522,17 +551,18 @@ const ProjectWorkbench = defineComponent((props: {
       </nav>
       <span class="top-status" data-state={job?.state} role="status" title={status}>{status}</span>
       <div class="top-work-actions">
-        <button type="button" class="btn secondary" aria-haspopup="dialog" onClick={()=>agentOpen.value=true}>AI 助手</button>
+        <button type="button" class="btn secondary" aria-haspopup="dialog" onClick={()=>agentOpen.value=true}><Sparkles size={15} aria-hidden="true"/>AI 助手</button>
         <button type="button" class="btn secondary resource-trigger" aria-controls="workbench-resources" aria-expanded={drawer.value==='resources'} onClick={()=>toggleDrawer('resources')}>资源</button>
         <button type="button" class="btn secondary context-trigger" aria-controls="workbench-context" aria-expanded={drawer.value==='context'} onClick={()=>toggleDrawer('context')}>{contextSection.value==='summary'?'摘要':contextSection.value==='setup'?'配置':'场景'}</button>
-        {canSubmit.value&&<button type="button" class="btn primary" disabled={!selected.value} aria-haspopup="dialog" onClick={openNewCalculation}><Plus size={14}/>新建计算</button>}
+        {canSubmit.value&&<button type="button" class="btn primary" aria-haspopup="dialog" onClick={openNewCalculation}><Navigation2 size={16} aria-hidden="true"/>新建计算</button>}
         {canExport.value&&<JobExport job={mode.value==='result'?detail.data:undefined} project={props.project}/>}
       </div>
     </Teleport>
-    {agentOpen.value&&<AgentPanel project={props.project} scene={scene.value} version={version.value} sourceJob={selectedJob.value} canSubmit={canSubmit.value} onClose={()=>agentOpen.value=false} onOpenJob={j=>{refresh();openJob(j);}}/>}
+    {agentOpen.value&&<AgentPanel project={props.project} scene={scene.value} version={version.value} sourceJob={selectedJob.value} canSubmit={canSubmit.value} onOpenProject={props.onSelectProject} onOpenScene={(id:string)=>currentRegion(id)} onClose={()=>agentOpen.value=false} onOpenJob={j=>{refresh();openJob(j);}}/>}
     <aside id="workbench-resources" class="sidebar live-scroll">{props.projectControls}<div class="side-head"><b>项目资源</b><button aria-label="刷新区域与任务" onClick={async () => { void scenes.refetch(); refresh(); }}><RefreshCw size={14}/></button></div>
-      <label>仿真区域<select value={scene.value} onChange={(e: any) => { initialRegionSelected.value = true; currentRegion(e.target.value); }}><option value="">选择区域</option>{scenes.data?.rows.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
-      <Feedback error={scenes.error}/><button class="import-trigger" onClick={openImport}><Plus size={15}/> 导入地图 / 选择区域</button>
+      {mode.value==='result'?<div class="record-region" aria-label="本条计算的仿真区域"><span>本条计算区域</span><strong>{selected.value?.name??'读取区域…'}</strong><small>场景版本 v{version.value??'—'}</small></div>
+        :<label>浏览区域<select aria-label="仿真区域" value={scene.value} onChange={(e:Event)=>currentRegion((e.target as HTMLSelectElement).value)}><option value="">选择浏览区域</option>{scenes.data?.rows.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label>}
+      <Feedback error={scenes.error}/>{canSubmit.value&&<button type="button" class="import-trigger" onClick={openNewCalculation}><Plus size={15}/> 选择区域 / 新建计算</button>}
       <button type="button" class="side-section records-toggle" aria-expanded={recordsOpen.value} aria-controls="calculation-records" onClick={()=>{recordsOpen.value=!recordsOpen.value;}}>计算记录 · {jobs.data?records.value.length:'—'}</button>
       <Feedback error={jobs.error || deleteJob.error || cancelRecord.error}/>
       <div id="calculation-records" class="queue" hidden={!recordsOpen.value}>
@@ -563,26 +593,26 @@ const ProjectWorkbench = defineComponent((props: {
       </div>
     </aside>
     <main class={['center','drone-stage',fleetScene.value&&'center--fleet']}>
-      <header class="canvas-toolbar">
-        <div><Map size={16}/><b>{cityOverview.value?'城市地图总览':selected.value?.name || '区域工作空间'}</b></div>
+      {mode.value==='result'&&<div class="canvas-actions">
+        <button type="button" class="btn secondary canvas-scene-fallback" onClick={()=>currentRegion(scene.value)}>场景</button>
         {mode.value==='result'&&<div class="view-switch" role="group" aria-label="结果视图切换">
           {fleetJob.value&&<><button type="button" aria-pressed={view.value==='scene'} onClick={()=>setView('scene')}>三维回放</button>
           <button type="button" aria-pressed={view.value==='result'} onClick={()=>setView('result')}>二维轨迹</button>
           {fleetScene.value&&<button type="button" aria-pressed={heatmapOpen.value} aria-controls={heatmapOpen.value?'fleet-radio-layer':undefined}
             onClick={()=>{showFleetHeatmap.value=!showFleetHeatmap.value;}}><Layers size={14} aria-hidden="true"/>热力图</button>}</>}
-          <button type="button" class="btn secondary" onClick={()=>currentRegion(scene.value)}>返回浏览</button>
         </div>}
-      </header>
+      </div>}
       <section class={['map-panel',outcome&&'map-panel--results']}>
         {cityOverview.value
           ? <Suspense><CityMapPreview key={cityOverview.value} project={props.project} assetId={cityOverview.value}
               picking={cityPickingRange.value} onDraw={range=>{cityDrawnRange.value=range;cityPickingRange.value=false;}}
-              regionFrame={importStationMap.value?.frame} stationDrafts={importStationMap.value?.markers} pickingStation={importStationPicking.value}
+              regionFrame={importStationMap.value?.frame} referenceFrame={snapshot.data?.document.bounds} stationDrafts={importStationMap.value?.markers} pickingStation={importStationPicking.value}
               onStationPlace={point=>{importStationPoint.value=point;}} onStationCancel={()=>{importStationPicking.value=false;}}
               onCancelDraw={()=>{cityPickingRange.value=false;}}/></Suspense>
           : outcome
           ? outcome.state==='SUCCEEDED'&&outcome.kind==='RADIO_MAP'
               ? <RadioResult key={jobId.value} project={props.project} value={result.value} version={version.value} document={resultDocument}
+                  onBrowseScene={()=>currentRegion(scene.value)}
                   initialHeight={quickTarget.value?.id===jobId.value?quickTarget.value?.height:undefined}
                   buildings={resultDocument?footprints.data?.buildings:undefined} buildingStatus={buildingStatus} controlsTarget="#result-layer-controls"/>
               : <JobOutcome key={jobId.value} job={outcome} value={result.value} focusedId={focusedAircraft.value} onFocus={focusAircraft} onReplayTime={updateReplayTime}
@@ -590,6 +620,7 @@ const ProjectWorkbench = defineComponent((props: {
           : scene.value&&snapshot.isPending ? <div class="scene-message" role="status">正在加载区域…</div>
           : scene.value&&snapshot.isError ? <div class="scene-message" role="alert">{message(snapshot.error)} <button class="btn secondary" onClick={()=>void snapshot.refetch()}>重试</button></div>
           : scene.value&&snapshot.data ? <Suspense><BuildingScene key={`${props.project}/${scene.value}/${snapshot.data.version}`}
+              onBrowseScene={mode.value==='result'?()=>currentRegion(scene.value):undefined}
               project={props.project} document={snapshot.data.document} version={snapshot.data.version}
               regionBoundary={mode.value==='browse'&&!importOpen.value&&!newCalculation.value?true:undefined}
               pickingStation={stationMapEditable.value&&pickingStation.value}
@@ -602,7 +633,7 @@ const ProjectWorkbench = defineComponent((props: {
               fleetResult={fleetScene.value?fleetJob.value?.result:undefined} focusedAircraft={fleetScene.value?focusedAircraft.value:undefined}
               onReplayTime={fleetScene.value?updateReplayTime:undefined} onReplan={canReplan.value?openReplan:undefined}/></Suspense>
           : <div class="map-placeholder"><Map size={24} strokeWidth={1.5} class="empty-map-icon"/><h2>{scene.value?'区域地图尚不可用':'尚未选择仿真区域'}</h2>
-              {(!scene.value||canSubmit.value)&&<button class="btn secondary" onClick={scene.value?openNewCalculation:openImport}>{scene.value?'新建计算':'导入地图 / 选择区域'}</button>}</div>}
+              {(!scene.value||canSubmit.value)&&<button class="btn secondary" onClick={openNewCalculation}>{scene.value?'新建计算':'选择区域 / 新建计算'}</button>}</div>}
       </section>
       <DroneCompanion assistantOpen={agentOpen.value} onOpen={()=>agentOpen.value=true}/>
     </main>
@@ -667,7 +698,7 @@ const ProjectWorkbench = defineComponent((props: {
       </section>}
       {contextSection.value==='scene'&&<div class="workbench-scene-data">
         {mode.value==='browse'&&importOpen.value
-          ? <RegionImport key={scene.value} project={props.project} scene={scene.value} version={selected.value?.current_version}
+          ? <RegionImport key={scene.value} project={props.project} forCalculation={!!newCalculation.value?.importing} scene={scene.value} version={selected.value?.current_version}
               onMapSelected={id=>{if(importOpen.value)setCityImportMap(id);}}
               drawnRange={cityDrawnRange.value} pickingRange={cityPickingRange.value}
               onPickRange={active=>{cityPickingRange.value=active;if(active)importStationPicking.value=false;}}
@@ -675,8 +706,8 @@ const ProjectWorkbench = defineComponent((props: {
               stationPoint={importStationPoint.value} pickingStation={importStationPicking.value}
               onStationMap={state=>{importStationMap.value=state;}}
               onPickStation={active=>{importStationPicking.value=active;if(active)cityPickingRange.value=false;}}
-              onClose={()=>setImportOpen(false)}
-              onSaved={id=>{if(mode.value==='browse')currentRegion(id);setImportOpen(false);}}/>
+              onClose={()=>resumeCalculationImport()}
+              onSaved={(_id,saved)=>resumeCalculationImport(saved)}/>
           : <>
         {mode.value==='browse'&&<div class="region-subtabs" role="group" aria-label="场景数据面板">
           <button type="button" class="btn secondary" aria-pressed={regionSection.value==='overview'} onClick={()=>{regionSection.value='overview';}}>区域概览</button>
@@ -703,7 +734,10 @@ const ProjectWorkbench = defineComponent((props: {
         </>}
       </div>}
     </aside>
-    {canSubmit.value&&draft&&<NewCalculationDialog project={props.project} scene={draft.scene} version={draft.version} regionName={draft.name}
+    {canSubmit.value&&draft&&<NewCalculationDialog suspended={draft.importing} project={props.project} scene={draft.scene} version={draft.version} regionName={draft.name}
+        scenes={scenes.data?.rows??[]} scenesLoading={scenes.isPending} scenesError={scenes.error} onReloadScenes={()=>void scenes.refetch()}
+        kind={draft.kind} onKindChange={kind=>{if(newCalculation.value)newCalculation.value={...newCalculation.value,kind};missionPreview.value=null;}}
+        onSelectRegion={selectCalculationRegion} onImportRegion={openImport}
         onClose={closeNewCalculation} onPreview={mission=>{if(newCalculation.value===draft)missionPreview.value=mission;}}
         onSubmitted={(record,height)=>{
             if(newCalculation.value===draft&&record.scene_id===draft.scene&&record.scene_version===draft.version){closeNewCalculation();showCalculation(record,height);}
@@ -718,4 +752,4 @@ const ProjectWorkbench = defineComponent((props: {
         }}/>}
     </div>;
     };
-}, { name: "ProjectWorkbench", props: ["project", "projectName", "ownerId", "projectControls", "grants"], inheritAttrs: false });
+}, { name: "ProjectWorkbench", props: ["project", "projectName", "ownerId", "onSelectProject", "projectControls", "grants"], inheritAttrs: false });

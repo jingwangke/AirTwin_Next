@@ -93,6 +93,15 @@ spring:
           max-wait: -1ms
 
 # token配置
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,metrics
+  endpoint:
+    health:
+      show-details: always
+
 token:
   # 令牌自定义标识
   header: Authorization

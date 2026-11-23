@@ -26,7 +26,7 @@ docker compose logs --tail 80 api
 
 本轮实施已经生成 .env和Worker密钥，后续不要再次初始化.env。
 API：`http://127.0.0.1:18080`。未接入原来的浏览器前端，不要期待打开这个地址看到原平台。
-账号 `admin`，初始密码在本地 `.env` 的 `BOOTSTRAP_ADMIN_PASSWORD`，不要分享或提交此文件。
+账号 `airtwin`（管理员ID不变），初始密码在本地 `.env` 的 `BOOTSTRAP_ADMIN_PASSWORD`，不要分享或提交此文件。
 数据库种子管理员先使用不可登录标记，启动时才用 BCrypt 写入随机初始密码；后续启动不会覆盖已修改密码。
 MySQL/Redis 无主机端口映射，使用专属 `airtwin-next_*` volumes，不连接现有 MySQL。
 Worker也无主机端口、没有数据库密码；通过独立机器凭据与Java交互。Java和Python都会由Docker Compose启动，不需要同时打开IDEA和VS Code。

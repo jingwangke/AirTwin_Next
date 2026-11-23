@@ -1,0 +1,30 @@
+# Optional local monitoring. No user prompts or high-cardinality run IDs in metric labels.
+services:
+  api:
+    environment:
+      AGENT_METRICS_SECRET: ${AGENT_METRICS_SECRET:?Run python scripts/init-agent-metrics.py first}
+  prometheus:
+    image: prom/prometheus:v3.13.5
+    entrypoint: [/bin/sh, -c]
+    command:
+      - |
+        umask 077
+        printf '%s' "$$AGENT_METRICS_SECRET" > /tmp/agent-metrics-key
+        exec /bin/prometheus --config.file=/etc/prometheus/prometheus.yml --storage.tsdb.path=/prometheus --storage.tsdb.retention.time=7d
+    environment:
+      AGENT_METRICS_SECRET: ${AGENT_METRICS_SECRET:?Run python scripts/init-agent-metrics.py first}
+    ports:
+      - 127.0.0.1:19090:9090
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    tmpfs:
+      - /tmp:size=4m,mode=1777
+    restart: unless-stopped
+    read_only: true
+    mem_limit: 384m
+    cpus: 0.5
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+volumes:
+  prometheus-data:

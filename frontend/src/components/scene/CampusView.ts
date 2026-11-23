@@ -38,6 +38,13 @@ export function campusCameraPose(width: number, length: number, buildingTop: num
     return { target, position: target.clone().addScaledVector(back, Math.max(distance, 1)) };
 }
 
+/** North-up plan view for geographic selection; all coordinates remain metres. */
+export function citySelectionCameraPose(width:number,length:number,aspect:number,fov:number,west=0,south=0) {
+    const height=Math.max(length,width/Math.max(aspect,.1),10)/(2*Math.tan(THREE.MathUtils.degToRad(fov/2))*.82);
+    const target=new THREE.Vector3(west+width/2,south+length/2,0);
+    return {target,position:target.clone().add(new THREE.Vector3(0,-height*.001,height))};
+}
+
 export function createCampusBackdrop(span: number) {
     const uniforms = {
         basisZ: { value: new THREE.Vector3() },

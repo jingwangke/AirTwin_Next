@@ -1,0 +1,2 @@
+CREATE TABLE at_agent_budget_day(owner_id BIGINT NOT NULL,day_utc DATE NOT NULL,calls BIGINT NOT NULL DEFAULT 0,tokens BIGINT NOT NULL DEFAULT 0,PRIMARY KEY(owner_id,day_utc)) ENGINE=InnoDB;
+CREATE TABLE at_agent_budget_call(run_id CHAR(36) NOT NULL,execution_round INT NOT NULL,seq INT NOT NULL,owner_id BIGINT NOT NULL,day_utc DATE NOT NULL,charged BIGINT NOT NULL,settled BOOLEAN NOT NULL DEFAULT FALSE,PRIMARY KEY(run_id,execution_round,seq),INDEX idx_budget_owner(owner_id,day_utc)) ENGINE=InnoDB;

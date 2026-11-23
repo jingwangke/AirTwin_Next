@@ -14,7 +14,7 @@ An absent radio map currently requires a separately confirmed RADIO_MAP run, the
 
 ## Deployment
 
-Keep existing `.env` entries and credentials. Append the four variables in `agent/.env.example`; generate a dedicated random secret of at least 32 characters. `AGENT_MODEL_URL` must be the full HTTPS Chat Completions endpoint, with no query, fragment or embedded credentials. The selected provider must support tool calls, `tool_choice=required`, `parallel_tool_calls=false` and `max_tokens`. No fake model fallback is installed.
+Keep existing `.env` entries and credentials. Merge the required variables from `agent/.env.example`; generate a dedicated random secret of at least 32 characters. Model IDs are supplied only through environment variables. See [multi-provider configuration](AGENT_MODELS.md) for provider selection, model variables and request/recovery binding. Endpoint URLs must be full HTTPS Chat Completions paths without query, fragment or embedded credentials. Providers must support the configured tool-calling protocol. No fake model fallback is installed.
 
 ```powershell
 docker compose -f compose.yml -f compose.agent.yml up -d --build

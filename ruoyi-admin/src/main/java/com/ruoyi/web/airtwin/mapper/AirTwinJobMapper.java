@@ -49,6 +49,9 @@ public interface AirTwinJobMapper
     int deleteJob(@Param("id") String id, @Param("projectId") String projectId);
 
     int touchWorker();
+    int touchComputeWorker(@Param("worker") String worker,@Param("radio") boolean radio);
+    int pruneComputeWorkers();
+    List<Map<String,Object>> activeQueueStats();
 
     int touchRadioWorker();
 

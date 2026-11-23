@@ -16,6 +16,7 @@ type RadioView='flat'|'overlay'|'surface';
 export const RadioResult = defineComponent((props: {
     value: unknown;
     project?:string;
+    onBrowseScene?:()=>void;
     version?:number;
     document?:SceneDocument;
     buildings?:Building[];
@@ -145,7 +146,7 @@ export const RadioResult = defineComponent((props: {
         {props.controlsTarget?<Teleport to={props.controlsTarget} defer>{controls}</Teleport>:controls}
     {view.value==='overlay' ? <div class="radio-building-view" aria-label="三维建筑无线覆盖叠加">
         {props.project&&props.document&&props.version!==undefined
-          ? <BuildingScene project={props.project} document={props.document} version={props.version} hideBuildings={!buildingsVisible.value} radioView={true}
+          ? <BuildingScene project={props.project} document={props.document} version={props.version} hideBuildings={!buildingsVisible.value} radioView={true} onBrowseScene={props.onBrowseScene}
               radioOverlay={overlayVisible.value?{value:overlayData.value,metric:metric.value,shape:shape.value,opacity:opacity.value,onProbe:updateScenePoint}:undefined}/>
           : <div class="scene-message" role="status">{props.buildingStatus??'尚未读取该任务的区域版本，无法叠加三维建筑。'}</div>}
       </div> : view.value==='surface'
@@ -163,4 +164,4 @@ export const RadioResult = defineComponent((props: {
             }}/>}
         {view.value==='flat' && probe.value && <RadioProbePopup point={probe.value} onDismiss={()=>{probe.value=null;}}/>}</div>;
     };
-}, { name: "RadioResult", props: ["value","project","version","document","buildings","buildingStatus","controlsTarget","initialHeight"], inheritAttrs: false });
+}, { name: "RadioResult", props: ["value","project","version","document","buildings","buildingStatus","controlsTarget","initialHeight","onBrowseScene"], inheritAttrs: false });

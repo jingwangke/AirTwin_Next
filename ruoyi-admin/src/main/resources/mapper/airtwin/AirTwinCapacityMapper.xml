@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ruoyi.web.airtwin.mapper.AirTwinCapacityMapper">
+ <select id="available" resultType="java.util.LinkedHashMap" useCache="false" flushCache="true">
+ SELECT s.position FROM at_capacity_slot s WHERE s.lane=#{lane} AND s.position&lt;#{limit} AND (
+ (s.job_id IS NULL AND s.run_id IS NULL AND s.import_id IS NULL)
+ OR EXISTS(SELECT 1 FROM at_job j WHERE j.id=s.job_id AND j.state IN ('SUCCEEDED','FAILED','CANCELLED'))
+ OR EXISTS(SELECT 1 FROM at_agent_run r WHERE r.id=s.run_id AND r.state IN ('SUCCEEDED','FAILED','CANCELLED'))
+ OR EXISTS(SELECT 1 FROM at_asset_import i WHERE i.id=s.import_id AND i.state IN ('SUCCEEDED','FAILED','CANCELLED')))
+ ORDER BY s.position LIMIT 1 FOR UPDATE SKIP LOCKED
+ </select>
+ <update id="occupy">UPDATE at_capacity_slot SET job_id=#{job,jdbcType=CHAR},run_id=#{run,jdbcType=CHAR},import_id=#{importId,jdbcType=CHAR} WHERE lane=#{lane} AND position=#{position}</update>
+</mapper>

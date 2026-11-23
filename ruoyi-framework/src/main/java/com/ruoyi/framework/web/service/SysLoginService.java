@@ -141,8 +141,8 @@ public class SysLoginService
             AsyncManager.me().execute(AsyncFactory.recordLogininfor(username, Constants.LOGIN_FAIL, MessageUtils.message("not.null")));
             throw new UserNotExistsException();
         }
-        // 密码如果不在指定范围内 错误
-        if (!com.ruoyi.common.utils.SecurityUtils.isValidPasswordLength(password))
+        // Authenticate stored credentials independently of the policy for creating new passwords.
+        if (password.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > 72)
         {
             AsyncManager.me().execute(AsyncFactory.recordLogininfor(username, Constants.LOGIN_FAIL, MessageUtils.message("user.password.not.match")));
             throw new UserPasswordNotMatchException();

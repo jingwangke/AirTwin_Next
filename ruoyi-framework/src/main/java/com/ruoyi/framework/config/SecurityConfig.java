@@ -104,6 +104,10 @@ public class SecurityConfig
                     "/druid/**", "/tool/**", "/monitor/job/**").denyAll();
                 permitAllUrl.getUrls().forEach(url -> requests.requestMatchers(url).permitAll());
                 // 对于登录login 注册register 验证码captchaImage 允许匿名访问
+                requests.requestMatchers("/actuator/**").access((authentication,context) -> new org.springframework.security.authorization.AuthorizationDecision(
+                    authentication.get()!=null && authentication.get().isAuthenticated()
+                    && authentication.get().getPrincipal() instanceof com.ruoyi.common.core.domain.model.LoginUser user
+                    && user.getUser()!=null && user.getUser().isAdmin()));
                 requests.requestMatchers("/login", "/register", "/captchaImage", "/health/live").permitAll()
                     // WorkerController performs a separate constant-time machine-secret check.
                     .requestMatchers("/internal/worker/**").permitAll()

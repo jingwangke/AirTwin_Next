@@ -110,6 +110,13 @@
     <insert id="touchWorker">
         INSERT INTO at_worker_status(id,last_seen) VALUES('compute',CURRENT_TIMESTAMP(3)) ON DUPLICATE KEY UPDATE last_seen=CURRENT_TIMESTAMP(3)
     </insert>
+    <insert id="touchComputeWorker">
+        INSERT INTO at_compute_worker(id,radio_capable,last_seen) VALUES(#{worker},#{radio},CURRENT_TIMESTAMP(3)) ON DUPLICATE KEY UPDATE radio_capable=VALUES(radio_capable),last_seen=CURRENT_TIMESTAMP(3)
+    </insert>
+    <delete id="pruneComputeWorkers">DELETE FROM at_compute_worker WHERE last_seen&lt;DATE_SUB(CURRENT_TIMESTAMP(3),INTERVAL 1 DAY)</delete>
+    <select id="activeQueueStats" resultType="java.util.LinkedHashMap">
+        SELECT state,COUNT(*) AS n,GREATEST(0,TIMESTAMPDIFF(SECOND,MIN(created_at),CURRENT_TIMESTAMP(3))) AS oldest_seconds FROM at_job WHERE state IN ('QUEUED','RUNNING','CANCEL_REQUESTED') GROUP BY state
+    </select>
 
     <insert id="touchRadioWorker">
         INSERT INTO at_worker_status(id,last_seen) VALUES('compute-radio',CURRENT_TIMESTAMP(3)) ON DUPLICATE KEY UPDATE last_seen=CURRENT_TIMESTAMP(3)
@@ -136,11 +143,11 @@
     </update>
 
     <select id="countOnlineWorkers" resultType="long" useCache="false" flushCache="true">
-        SELECT COUNT(*) FROM at_worker_status WHERE id='compute' AND last_seen>=DATE_SUB(CURRENT_TIMESTAMP(3),INTERVAL 30 SECOND)
+        SELECT COUNT(*) FROM at_compute_worker WHERE last_seen>=DATE_SUB(CURRENT_TIMESTAMP(3),INTERVAL 30 SECOND)
     </select>
 
     <select id="countOnlineRadioWorkers" resultType="long" useCache="false" flushCache="true">
-        SELECT COUNT(*) FROM at_worker_status WHERE id='compute-radio' AND last_seen>=DATE_SUB(CURRENT_TIMESTAMP(3),INTERVAL 30 SECOND)
+        SELECT COUNT(*) FROM at_compute_worker WHERE radio_capable=TRUE AND last_seen>=DATE_SUB(CURRENT_TIMESTAMP(3),INTERVAL 30 SECOND)
     </select>
 
     <select id="countActiveJobs" resultType="long" useCache="false" flushCache="true">

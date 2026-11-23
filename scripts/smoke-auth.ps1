@@ -40,9 +40,10 @@ function Login([string]$username, [string]$password) {
     $code = ($raw -join '').Trim('"')
     return Api '/login' 'POST' @{username=$username;password=$password;uuid=$captcha.uuid;code=$code}
 }
+$adminUsername = if ($settings.BOOTSTRAP_ADMIN_USERNAME) { $settings.BOOTSTRAP_ADMIN_USERNAME } else { 'admin' }
 $adminPassword = $settings.BOOTSTRAP_ADMIN_PASSWORD
 if ($PromptForPassword) {
-    $credential = Get-Credential -UserName admin -Message 'AirTwin test administrator password'
+    $credential = Get-Credential -UserName $adminUsername -Message 'AirTwin test administrator password'
     if ($null -eq $credential) { throw 'Credential prompt cancelled' }
     $adminPassword = $credential.GetNetworkCredential().Password
 }
@@ -53,13 +54,13 @@ $live=Api '/health/live'
 Check ($live.status -eq 'up') 'public liveness endpoint'
 $privateHealth=Api '/airtwin/health'
 Check ($privateHealth.code -eq 401) 'detailed health requires login'
-$bad = Login 'admin' 'deliberately-wrong-password'
+$bad = Login $adminUsername 'deliberately-wrong-password'
 Check ($bad.code -ne 200 -and -not $bad.token) 'wrong password rejected'
-$login = Login 'admin' $adminPassword
+$login = Login $adminUsername $adminPassword
 Check ($login.code -eq 200 -and $login.token) 'administrator login'
 $token = $login.token
 $me = Api '/getInfo' 'GET' $null $token
-Check ($me.user.userName -eq 'admin') 'current identity'
+Check ($me.user.userName -eq $adminUsername) 'current identity'
 Test-LegacySurface $token 'administrator'
 Test-LegacySurface '' 'anonymous'
 $health=Api '/airtwin/health' 'GET' $null $token

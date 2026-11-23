@@ -40,10 +40,11 @@ public class JobService
     //Worker提交计算结果
     public record Completion(@NotBlank String leaseToken,@NotBlank String state,Map<String,Object> result,@Size(max=1000) String error) {}
     private final AirTwinJobMapper mapper;
+    private final CapacityService capacity;
     //JsonMapper负责Json与Java对象之间的转换
     private final JsonMapper json=JsonMapper.builder().build();
     private final SceneService scenes;
-    public JobService(AirTwinJobMapper mapper,SceneService scenes) { this.mapper = mapper; this.scenes=scenes; }
+    public JobService(AirTwinJobMapper mapper,SceneService scenes,CapacityService capacity) { this.mapper = mapper; this.scenes=scenes;this.capacity=capacity; }
 
     private void project(long owner,String project,boolean lock)
     {
@@ -152,6 +153,7 @@ public class JobService
         if(options.getBytes(java.nio.charset.StandardCharsets.UTF_8).length>64000) throw new ServiceException("Task options exceed 64 KB",400);
         String id=UUID.randomUUID().toString();
         mapper.insertJob(id, project, input.sceneId(), input.sceneVersion(), owner, input.kind().name(), options, input.requestKey(), false,recordId,runNumber);
+        capacity.reserve("COMPUTE",id);if(input.kind()==Kind.RADIO_MAP)capacity.reserve("RADIO",id);
         if(radioSource!=null) mapper.insertDependency(id, radioSource);
         return get(owner,project,id,false);
     }
@@ -167,9 +169,17 @@ public class JobService
     //只读事务，通常用于查询方法
     public Map<String,Object> get(long owner,String project,String id,boolean result)
     {
+        var value=find(owner,project,id,result);
+        if(value==null)throw new ServiceException("Job or project not found",404);
+        return value;
+    }
+    /** Optional linkage lookup: a deleted computation is expected in retained Agent history. */
+    @Transactional(readOnly=true)
+    public Map<String,Object> find(long owner,String project,String id,boolean result)
+    {
         project(owner,project,false);
         var rows=mapper.selectJob(id, project, result);
-        if(rows.isEmpty()) throw new ServiceException("Job or project not found",404);
+        if(rows.isEmpty())return null;
         var value=rows.get(0);//rows是List，一般情况下只有一条记录，value是Map
         normalizeJobTimes(value);
         value.put("stage","FLEET_PLAN".equals(value.get("kind"))?"PLANNING":"COMPUTING");
@@ -283,13 +293,10 @@ public class JobService
     }
 
     /** Expired leases are retried at most three times; the old worker's token can never commit. */
-    @Transactional
+    @Transactional(isolation=org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
     public Map<String,Object> claim(boolean radioCapable)
     {
-        //INSERT ... ON DUPLICATE KEY UPDATE，插入时如果发生主键或唯一键冲突，就执行更新
-        mapper.touchWorker();
-        if(radioCapable) mapper.touchRadioWorker();
-        reap();
+        // Presence is committed separately; maintenance runs on its own schedule.
         //查找待执行的任务
         //SKIP LOCKED：如果某条记录已经被其他事务锁定，就跳过它，不要等待
         var rows=mapper.lockNextJob(radioCapable && radioEnabled);
@@ -313,22 +320,22 @@ public class JobService
         mapper.retryExpired();
         mapper.failDependencies();
         mapper.failQueued();
+        mapper.pruneComputeWorkers();
     }
     @Transactional(readOnly=true)
     public Map<String,Object> status()
     {
         //查询Worker状态，通过数据库的最后活动时间判断Worker是否在线
-        return Map.of("workerOnline",mapper.countOnlineWorkers()>0,
-                "radioWorkerOnline",mapper.countOnlineRadioWorkers()>0,
+        long workers=mapper.countOnlineWorkers(),radioWorkers=mapper.countOnlineRadioWorkers();
+        return Map.of("workerOnline",workers>0,"onlineWorkers",workers,
+                "radioWorkerOnline",radioWorkers>0,"onlineRadioWorkers",radioWorkers,
                 "activeTasks",mapper.countActiveJobs());
     }
     @Transactional
     public Map<String,Object> heartbeat(String id,Heartbeat input,boolean radioCapable)
     {
         //Worker汇报进度
-        mapper.heartbeatWorker();
         var job=leased(id,input.leaseToken());
-        if(radioCapable) mapper.touchRadioWorker();
         mapper.heartbeatJob(input.progress(), id);
         return Map.of("cancelRequested","CANCEL_REQUESTED".equals(job.get("state")));
     }
@@ -407,6 +414,7 @@ public class JobService
         if(mapper.countOwnerActiveJobs(owner)>=9) throw new ServiceException("自动规划需要两个任务名额，请等待已有任务完成",429);
         String id=UUID.randomUUID().toString();
         mapper.insertJob(id,project,input.sceneId(),input.sceneVersion(),owner,"RADIO_MAP",json.writeValueAsString(options),null,true,null,1);
+        capacity.reserve("COMPUTE",id);capacity.reserve("RADIO",id);
         return id;
     }
     private Map<String,Object> leased(String id,String token)

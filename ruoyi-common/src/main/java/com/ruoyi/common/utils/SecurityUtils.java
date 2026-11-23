@@ -116,7 +116,9 @@ public class SecurityUtils
      */
     public static boolean matchesPassword(String rawPassword, String encodedPassword)
     {
-        if (!isValidPasswordLength(rawPassword))
+        // Existing credentials may predate the policy for creating new passwords.
+        if (rawPassword == null || rawPassword.isEmpty()
+                || rawPassword.getBytes(StandardCharsets.UTF_8).length > UserConstants.PASSWORD_MAX_LENGTH)
         {
             return false;
         }

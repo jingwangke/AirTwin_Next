@@ -7,6 +7,7 @@ import org.apache.ibatis.annotations.Param;
 /** SQL is defined in mapper/airtwin/AirTwinAssetMapper.xml. Transactions belong to the service. */
 public interface AirTwinAssetMapper
 {
+    int insertFileEntries(@Param("id") String id,@Param("base") String base,@Param("entries") List<String> entries);
     Map<String, Object> selectUsage(@Param("projectId") String projectId);
 
     List<Map<String, Object>> selectOwnedProject(@Param("projectId") String projectId, @Param("owner") long owner, @Param("lock") boolean lock);

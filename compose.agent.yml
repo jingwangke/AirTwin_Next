@@ -1,19 +1,36 @@
 # Optional agent overlay. Existing manual workflows work without this file.
+x-agent-models: &agent-models
+  AGENT_MODEL_URL: ${AGENT_MODEL_URL:-https://api.deepseek.com/chat/completions}
+  AGENT_MODEL: ${AGENT_MODEL:-}
+  AGENT_MODEL_KEY: ${AGENT_MODEL_KEY:-}
+  AGENT_DEFAULT_MODEL: ${AGENT_DEFAULT_MODEL:-default}
+  AGENT_MODELS_JSON: ${AGENT_MODELS_JSON:-}
+  AGENT_OPENAI_MODEL: ${AGENT_OPENAI_MODEL:-}
+  AGENT_OPENAI_URL: ${AGENT_OPENAI_URL:-https://api.openai.com/v1/chat/completions}
+  AGENT_OPENAI_KEY: ${AGENT_OPENAI_KEY:-}
+  AGENT_QWEN_MODEL: ${AGENT_QWEN_MODEL:-}
+  AGENT_QWEN_URL: ${AGENT_QWEN_URL:-}
+  AGENT_QWEN_KEY: ${AGENT_QWEN_KEY:-}
+  AGENT_CUSTOM_MODEL: ${AGENT_CUSTOM_MODEL:-}
+  AGENT_CUSTOM_URL: ${AGENT_CUSTOM_URL:-}
+  AGENT_CUSTOM_KEY: ${AGENT_CUSTOM_KEY:-}
 services:
   api:
     environment:
+      <<: *agent-models
       AGENT_ENABLED: "true"
+      AGENT_INPUT_PER_MILLION: ${AGENT_INPUT_PER_MILLION:--1}
+      AGENT_OUTPUT_PER_MILLION: ${AGENT_OUTPUT_PER_MILLION:--1}
+      AGENT_COST_CURRENCY: ${AGENT_COST_CURRENCY:-CNY}
       AGENT_SECRET: ${AGENT_SECRET:?Set a dedicated random AGENT_SECRET in .env}
   agent:
     build:
       context: .
       dockerfile: agent/Dockerfile
     environment:
+      <<: *agent-models
       API_URL: http://api:8080
       AGENT_SECRET: ${AGENT_SECRET:?Set a dedicated random AGENT_SECRET in .env}
-      AGENT_MODEL_URL: ${AGENT_MODEL_URL:-https://api.deepseek.com/chat/completions}
-      AGENT_MODEL: ${AGENT_MODEL:-deepseek-flash}
-      AGENT_MODEL_KEY: ${AGENT_MODEL_KEY:?Set the provider API key}
     depends_on:
       api:
         condition: service_started

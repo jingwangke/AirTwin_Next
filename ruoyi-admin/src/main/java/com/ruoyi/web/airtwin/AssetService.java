@@ -21,14 +21,15 @@ import com.ruoyi.common.exception.ServiceException;
 public class AssetService
 {
     private final AirTwinAssetMapper mapper;
+    private final ImportFiles importFiles;
     private final long maxFiles, maxBytes;
-    public AssetService(AirTwinAssetMapper mapper,
+    public AssetService(AirTwinAssetMapper mapper,ImportFiles importFiles,
             @Value("${airtwin.assets.max-project-files:100}") long maxFiles,
             @Value("${airtwin.assets.max-project-bytes:1000000000}") long maxBytes)
     {
         if(maxFiles<1 || maxFiles>100000 || maxBytes<1 || maxBytes>1_000_000_000_000L)
             throw new IllegalArgumentException("Invalid project asset quota configuration");
-        this.mapper = mapper; this.maxFiles=maxFiles; this.maxBytes=maxBytes;
+        this.mapper = mapper;this.importFiles=importFiles; this.maxFiles=maxFiles; this.maxBytes=maxBytes;
     }
 
     private Map<String,Object> usage(String project)
@@ -72,22 +73,10 @@ public class AssetService
         if((long)usage.get("remainingFiles")<1 || (long)usage.get("remainingBytes")<size)
             throw new ServiceException("Project asset quota exceeded; remove unreferenced assets or contact the administrator",409);
         String id = UUID.randomUUID().toString();
-        if(cityMap&&size>5_000_000){
-            var digest=sha256();
-            try(var stream=new DigestInputStream(file.getInputStream(),digest)) {
-                if(stream.transferTo(OutputStream.nullOutputStream())!=size)throw bad();
-            }
-            mapper.insertAsset(id,project,filename,kind,type,size,HexFormat.of().formatHex(digest.digest()),new byte[0]);
-            try(var stream=file.getInputStream()){
-                byte[] manifest=IndexedCityMap.importZip(stream,(path,bytes)->mapper.insertMapEntry(id,path,bytes));
-                mapper.indexMap(id,project,manifest);
-            }catch(java.util.zip.ZipException e){throw IndexedCityMap.invalid("ZIP 损坏或压缩格式不受支持");}
-        }else{
-            byte[] content=file.getBytes();
-            if(content.length!=size)throw bad();
-            if(cityMap)CityMapArchive.read(content);
-            mapper.insertAsset(id,project,filename,kind,type,size,hash(content),content);
-        }
+        if(cityMap&&size>5_000_000)throw new ServiceException("大地图请使用异步导入接口",400);
+        byte[] content=file.getBytes();if(content.length!=size)throw bad();
+        if(cityMap)CityMapArchive.read(content);
+        mapper.insertAsset(id,project,filename,kind,type,size,hash(content),content);
         return get(owner, project, id, false);
     }
 
@@ -115,7 +104,8 @@ public class AssetService
     byte[] indexedEntry(String id,String path){
         var rows=mapper.selectMapEntry(id,path);
         if(rows.isEmpty())throw new ServiceException("Map entry not found",404);
-        return (byte[])rows.getFirst().get("content");
+        var row=rows.getFirst();if(row.get("storage_path") instanceof String storedPath){try{return importFiles.read(storedPath);}catch(IOException e){throw new ServiceException("地图文件暂不可用",503);}}
+        return (byte[])row.get("content");
     }
 
     private static void requireCity(Map<String,Object> asset){

@@ -102,7 +102,7 @@ npm.cmd run dev
 
 | 项目 | 使用的值 |
 | --- | --- |
-| 账号 | `admin` |
+| 账号 | `airtwin` |
 | 密码 | 项目根目录 `.env` 中 `BOOTSTRAP_ADMIN_PASSWORD` 的完整值。可在根目录执行 `notepad .env` 查看。 |
 | 验证码 | 输入图片中的算术结果；可点击图片更换验证码。 |
 

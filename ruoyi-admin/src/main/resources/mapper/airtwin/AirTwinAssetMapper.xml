@@ -2,7 +2,8 @@
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.ruoyi.web.airtwin.mapper.AirTwinAssetMapper">
     <select id="selectUsage" resultType="java.util.LinkedHashMap" useCache="false" flushCache="true">
-        SELECT COUNT(*) AS files,COALESCE(SUM(byte_size),0) AS bytes FROM at_asset WHERE project_id=#{projectId}
+        SELECT (SELECT COUNT(*) FROM at_asset WHERE project_id=#{projectId})+(SELECT COUNT(*) FROM at_asset_import WHERE project_id=#{projectId} AND state IN ('UPLOADING','QUEUED','RUNNING','CANCEL_REQUESTED')) AS files,
+        (SELECT COALESCE(SUM(byte_size),0) FROM at_asset WHERE project_id=#{projectId})+(SELECT COALESCE(SUM(byte_size),0) FROM at_asset_import WHERE project_id=#{projectId} AND state IN ('UPLOADING','QUEUED','RUNNING','CANCEL_REQUESTED')) AS bytes
     </select>
 
     <select id="selectOwnedProject" resultType="java.util.LinkedHashMap" useCache="false" flushCache="true">
@@ -16,13 +17,16 @@
     <insert id="insertMapEntry">
         INSERT INTO at_city_map_entry(asset_id,entry_name,content) VALUES(#{id},#{path},#{content})
     </insert>
+    <insert id="insertFileEntries">INSERT INTO at_city_map_entry(asset_id,entry_name,content,storage_path) VALUES
+     <foreach nullable="true" collection="entries" item="entry" separator=",">(#{id},#{entry},X'',CONCAT(#{base},'/',#{entry}))</foreach>
+    </insert>
 
     <update id="indexMap">
         UPDATE at_asset SET indexed_map=TRUE,content=#{manifest} WHERE id=#{id} AND project_id=#{projectId}
     </update>
 
     <select id="selectMapEntry" resultType="java.util.LinkedHashMap" useCache="false" flushCache="true">
-        SELECT content FROM at_city_map_entry WHERE asset_id=#{id} AND entry_name=#{path}
+        SELECT content,storage_path FROM at_city_map_entry WHERE asset_id=#{id} AND entry_name=#{path}
     </select>
 
     <select id="selectAsset" resultType="java.util.LinkedHashMap" useCache="false" flushCache="true">

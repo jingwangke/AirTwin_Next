@@ -2,7 +2,7 @@ import copy
 import json
 import unittest
 from unittest.mock import patch
-from runtime import run_agent, validate_arguments, validate_proposal, ModelClient, TransportHTTPError, explicit_constraints
+from runtime import run_agent, validate_arguments, validate_proposal, ModelClient, TransportHTTPError, explicit_constraints, tool_profile
 
 RUN = {"id":"r1","scene_id":"s1","scene_version":1,"leaseToken":"lease",
        "request_json":{"message":"校验当前场景"}}
@@ -18,19 +18,135 @@ def call(name, **args):
 class ScriptedModel:
     model="scripted-regression-fixture"
     def __init__(self, responses): self.responses=iter(responses); self.messages=[]
-    def complete(self,messages): self.messages.append(copy.deepcopy(messages));return next(self.responses)
+    def complete(self,messages,tools=None): self.messages.append(copy.deepcopy(messages));return next(self.responses)
 
 class FixtureGateway:
     def __init__(self):self.calls=[]
     def call(self,path,body):
         self.calls.append(body)
         if body['name']=='get_project_context':return copy.deepcopy(CONTEXT)
+        if body['name']=='platform_query':return {'rows':[{'id':'asset1','filename':'stations.xlsx'}]}
+        if body['name']=='preview_platform_operation':return {'action':body['arguments']['action'],'arguments':json.loads(body['arguments']['argumentsJson'])}
         if body['name']=='find_compatible_radio_map':return {'rows':[],'total':0}
         if body['name']=='get_mission_context':return {'options':{'radioJobId':'old','altitudeLayersM':[40],'gridResolutionM':10,'minSinrDb':-8,'tasks':[{'uavId':'UAV1','start':[10,10,40],'goal':[80,80,40]}]}}
         if body['name']=='get_job_details':return {'metadata':{'id':body['arguments']['jobId'],'state':'FAILED','error_message':'No route'},'input':{}}
         raise AssertionError('Unexpected write or tool')
 
+class Crash(BaseException):pass
+
+class DurableGateway(FixtureGateway):
+    def __init__(self,crash_when=None):super().__init__();self.saved=None;self.seq=0;self.crash_when=crash_when;self.spans=[]
+    def progress(self,run,seq,runtime,span=None):
+        self.saved=copy.deepcopy(runtime);self.seq=seq
+        if span:self.spans.append(copy.deepcopy(span))
+        if self.crash_when and self.crash_when(runtime,span):raise Crash()
+    def recovered(self):return {**copy.deepcopy(RUN),'runtime_json':self.saved,'runtime_seq':self.seq,'leaseToken':'new-lease','execution_round':0}
+
 class RuntimeTests(unittest.TestCase):
+    def test_daily_budget_denial_stops_before_model_request(self):
+        from runtime import BudgetExceeded,Gateway
+        class DeniedGateway(FixtureGateway):
+            def progress(self,run,seq,runtime,span=None):raise BudgetExceeded('AGENT_DAILY_BUDGET_EXCEEDED')
+        model=ScriptedModel([call('answer_question',answer='unused')])
+        with self.assertRaises(BudgetExceeded):run_agent(copy.deepcopy(RUN),DeniedGateway(),model)
+        self.assertEqual(model.messages,[])
+        with patch('runtime.post_json',return_value={'code':429,'msg':'AGENT_DAILY_BUDGET_EXCEEDED'}):
+            with self.assertRaises(BudgetExceeded):Gateway('http://fixture','secret').progress(RUN,1,{},None)
+    def test_explicit_validation_kind_routes_to_compute_tools(self):
+        profile,_,tools=tool_profile({'message':'只检查当前场景配置，生成 VALIDATE_SCENE 方案，options为空对象。'})
+        self.assertEqual(profile,'compute');self.assertIn('publish_proposal',{t['function']['name'] for t in tools})
+    def test_visible_conversation_memory_and_general_answer(self):
+        run=copy.deepcopy(RUN);run['request_json']['message']='刚才代号是什么？数字孪生是什么？'
+        run['conversation_context']=[{'user':'测试代号是 SKY42','assistant':'已记下','state':'SUCCEEDED'}]
+        model=ScriptedModel([call('answer_question',answer='代号 SKY42。数字孪生是实体系统的数字映射。')]);gateway=FixtureGateway()
+        result=run_agent(run,gateway,model)
+        self.assertEqual(result['state'],'SUCCEEDED');self.assertIn('SKY42',result['answer']);self.assertFalse(gateway.calls)
+        initial=json.loads(model.messages[0][1]['content'])
+        self.assertEqual(initial['conversationHistory'],run['conversation_context'])
+        self.assertEqual(initial['currentRequest'],run['request_json'])
+    def test_followup_routing_does_not_force_computation_for_questions(self):
+        history=[{'proposalKind':'RADIO_MAP'}]
+        profile,prompt,tools=tool_profile({'message':'改成80米重新生成'},history)
+        self.assertEqual(profile,'compute');self.assertIn('RADIO_MAP',prompt)
+        self.assertNotIn('plan_inspection',{tool['function']['name'] for tool in tools})
+        _,_,tools=tool_profile({'message':'数字孪生是什么'},history)
+        self.assertIn('answer_question',{tool['function']['name'] for tool in tools})
+    def test_heatmap_and_coverage_synonyms_use_compute_tools(self):
+        for message in ['生成天河-石牌扩展区的60m高的热力图','生成60米高度的覆盖图']:
+            profile,prompt,tools=tool_profile({'message':message})
+            self.assertEqual(profile,'compute');self.assertIn('RADIO_MAP',prompt)
+            self.assertIn('publish_proposal',{t['function']['name'] for t in tools})
+        self.assertEqual(tool_profile({'message':'导出热力图结果'})[0],'platform')
+    def test_batched_read_tools_are_consumed_without_dropping_the_response(self):
+        response=call('get_project_context');other=call('get_mission_context')['choices'][0]['message']['tool_calls'][0];other['id']='c2'
+        response['choices'][0]['message']['tool_calls'].append(other)
+        result,gateway,_=self.execute(response,call('plan_inspection',overridesJson='{}',summary='规划'))
+        self.assertEqual(result['state'],'WAITING_CONFIRMATION');self.assertEqual(len(gateway.calls),2)
+        self.assertEqual(result['telemetry']['modelCalls'],2)
+    def test_empty_tool_responses_pause_with_a_specific_protocol_code(self):
+        empty={'choices':[{'message':{'content':'no tool'},'finish_reason':'stop'}]}
+        result,_,_=self.execute(empty,empty)
+        self.assertEqual(result['state'],'WAITING_INPUT');self.assertIn('MODEL_NO_TOOL_CALL',result['answer'])
+        self.assertEqual(result['telemetry']['modelCalls'],2)
+    def test_unsafe_batch_cannot_mix_a_proposal_and_reads(self):
+        response=call('get_project_context');other=call('publish_proposal',kind='VALIDATE_SCENE',optionsJson='{}',summary='校验')['choices'][0]['message']['tool_calls'][0];other['id']='c2'
+        response['choices'][0]['message']['tool_calls'].append(other)
+        result,gateway,_=self.execute(response,call('ask_user',question='请确认需求'))
+        self.assertEqual(result['state'],'WAITING_INPUT');self.assertEqual(gateway.calls,[])
+    def test_inflight_read_tool_replay_has_new_span_and_consumes_budget(self):
+        gateway=DurableGateway(lambda state,span:span and span['kind']=='tool_call' and span['status']=='RUNNING')
+        with patch('builtins.print'):
+            with self.assertRaises(Crash):run_agent(RUN,gateway,ScriptedModel([call('get_project_context')]))
+            previous_seq=gateway.saved['activeTool']['seq'];gateway.crash_when=None
+            result=run_agent(gateway.recovered(),gateway,ScriptedModel([call('publish_proposal',kind='VALIDATE_SCENE',optionsJson='{}',summary='校验')]))
+        self.assertEqual(result['state'],'WAITING_CONFIRMATION');self.assertEqual(result['telemetry']['toolCalls'],3)
+        replay=next(s for s in gateway.spans if s['kind']=='tool_call' and s['seq']>previous_seq)
+        self.assertGreater(replay['seq'],previous_seq)
+    def test_resume_after_saved_model_response_does_not_call_model_again(self):
+        gateway=DurableGateway(lambda state,span:span and span['kind']=='model_call' and span['status']=='SUCCEEDED')
+        with patch('builtins.print'):
+            with self.assertRaises(Crash):run_agent(RUN,gateway,ScriptedModel([call('ask_user',question='请提供坐标')]))
+            gateway.crash_when=None
+            result=run_agent(gateway.recovered(),gateway,ScriptedModel([]))
+        self.assertEqual(result['state'],'WAITING_INPUT');self.assertEqual(result['leaseToken'],'new-lease')
+        self.assertEqual(result['telemetry']['modelCalls'],1);self.assertEqual(result['telemetry']['usage']['prompt_tokens'],10)
+    def test_resume_after_completed_tool_restores_context_and_skips_tool(self):
+        gateway=DurableGateway(lambda state,span:span and span['kind']=='tool_call' and span['status']=='SUCCEEDED')
+        with patch('builtins.print'):
+            with self.assertRaises(Crash):run_agent(RUN,gateway,ScriptedModel([call('get_project_context')]))
+            self.assertIsNotNone(gateway.saved['context']);gateway.crash_when=None
+            result=run_agent(gateway.recovered(),gateway,ScriptedModel([call('publish_proposal',kind='VALIDATE_SCENE',optionsJson='{}',summary='校验')]))
+        self.assertEqual(result['state'],'WAITING_CONFIRMATION');self.assertEqual(len(gateway.calls),1)
+        self.assertEqual(result['telemetry']['modelCalls'],2)
+    def test_ready_checkpoint_can_be_delivered_again_without_model_or_tools(self):
+        gateway=DurableGateway()
+        with patch('builtins.print'):
+            first=run_agent(RUN,gateway,ScriptedModel([call('ask_user',question='请提供坐标')]))
+            recovered=run_agent(gateway.recovered(),gateway,ScriptedModel([]))
+        self.assertEqual(first['state'],recovered['state']);self.assertEqual(len(gateway.spans),4)
+    def test_checkpoint_model_version_mismatch_is_rejected(self):
+        run={**RUN,'runtime_json':{'schema':1,'promptVersion':'unknown-version'}}
+        with self.assertRaises(ValueError):run_agent(run,DurableGateway(),ScriptedModel([]))
+    def test_resumption_does_not_reset_call_budget(self):
+        gateway=DurableGateway()
+        with patch('builtins.print'):run_agent(RUN,gateway,ScriptedModel([call('ask_user',question='请补充')]))
+        gateway.saved.update(final=None,modelCalls=6,pending=None,activeTool=None)
+        with patch('builtins.print'):result=run_agent(gateway.recovered(),gateway,ScriptedModel([]))
+        self.assertEqual(result['state'],'FAILED');self.assertEqual(result['telemetry']['modelCalls'],6)
+    def test_platform_query_uses_resource_evidence(self):
+        result,gateway,_=self.execute(call('platform_query',query='list_assets',argumentsJson='{}'),call('finish_analysis',answer='项目文件中有 stations.xlsx。',evidenceJobIds=['platform:list_assets']))
+        self.assertEqual(result['state'],'SUCCEEDED');self.assertEqual(len(gateway.calls),1)
+    def test_platform_write_only_previews(self):
+        result,gateway,_=self.execute(call('propose_platform_operation',action='update_project',argumentsJson='{"name":"Updated"}',summary='修改项目名称为 Updated'))
+        self.assertEqual(result['state'],'WAITING_CONFIRMATION');self.assertIsNone(result['proposal'])
+        self.assertEqual(result['operation']['arguments']['name'],'Updated')
+        self.assertEqual(gateway.calls[0]['name'],'preview_platform_operation')
+    def test_platform_arbitrary_url_not_a_tool(self):
+        with self.assertRaises(ValueError):validate_arguments('platform_query',{'query':'http://internal/admin','argumentsJson':'{}'})
+        with self.assertRaises(ValueError):validate_arguments('propose_platform_operation',{'action':'run_sql','argumentsJson':'{}','summary':'x'})
+    def test_platform_evidence_must_be_read(self):
+        result,_,_=self.execute(call('finish_analysis',answer='假文件',evidenceJobIds=['platform:list_assets']),call('ask_user',question='请先查询文件'))
+        self.assertEqual(result['state'],'WAITING_INPUT')
     def test_explicit_user_constraints_survive_model_omission(self):
         self.assertEqual(explicit_constraints({'message':'网格10米，最低SINR为-12dB，最大时长120秒'}),{'minSinrDb':-12,'gridResolutionM':10,'maxDurationSeconds':120})
         self.assertEqual(explicit_constraints({'message':'最低SINR为-12dB','replies':['最低SINR为-10dB']})['minSinrDb'],-10)
@@ -55,7 +171,14 @@ class RuntimeTests(unittest.TestCase):
         self.assertEqual(str(error),'HTTP request failed (401)')
     def execute(self,*responses):
         gateway=FixtureGateway();model=ScriptedModel(responses)
-        return run_agent(copy.deepcopy(RUN),gateway,model),gateway,model
+        run=copy.deepcopy(RUN)
+        if any(r.get('choices',[{}])[0].get('message',{}).get('tool_calls',[{}])[0].get('function',{}).get('name') in ('platform_query','propose_platform_operation') for r in responses):run['request_json']['message']='查询或修改项目资料'
+        return run_agent(run,gateway,model),gateway,model
+    def test_profiles_keep_schema_context_small(self):
+        profile,prompt,tools=tool_profile({'message':'规划三架无人机巡检'})
+        self.assertEqual(profile,'compute');self.assertNotIn('platform_query',{t['function']['name'] for t in tools})
+        profile,prompt,tools=tool_profile({'message':'导出航线结果'})
+        self.assertEqual(profile,'platform');self.assertNotIn('plan_inspection',{t['function']['name'] for t in tools})
     def test_proposal_never_submits_compute(self):
         result,gateway,_=self.execute(call('get_project_context'),call('publish_proposal',kind='VALIDATE_SCENE',optionsJson='{}',summary='校验场景'))
         self.assertEqual(result['state'],'WAITING_CONFIRMATION')

@@ -1,0 +1,9 @@
+import { defineComponent,reactive,computed } from 'vue';import { useQuery,useMutation } from '@tanstack/vue-query';
+import { spring,pid } from '../api/spring';import type { ImportJob } from '../api/assetUpload';
+const names:Record<string,string>={UPLOADING:'上传中',QUEUED:'排队中',RUNNING:'导入中',CANCEL_REQUESTED:'正在取消',SUCCEEDED:'已完成',FAILED:'失败',CANCELLED:'已取消'};
+export const AssetImportQueue=defineComponent((props:{project:string;onReady?:(id:string)=>void})=>{
+ const root=computed(()=>`${pid(props.project)}/asset-imports`);
+ const jobs=reactive(useQuery(computed(()=>({queryKey:['asset-imports',props.project],queryFn:({signal}:{signal:AbortSignal})=>spring<ImportJob[]>(root.value,{signal}),refetchInterval:(query:any)=>query.state.data?.some((j:ImportJob)=>['UPLOADING','QUEUED','RUNNING','CANCEL_REQUESTED'].includes(j.state))?2000:false,retry:false}))));
+ const cancel=reactive(useMutation({mutationFn:(id:string)=>spring(`${root.value}/${id}/cancel`,{method:'POST'}),onSuccess:()=>{void jobs.refetch();}}));
+ return()=> <section aria-label="地图导入任务">{jobs.data?.filter(j=>j.state!=='CANCELLED').slice(0,5).map(j=><div class="queue-card" key={j.id}><b>{j.filename}</b><span>{names[j.state]??j.state}{j.state==='RUNNING'?` · ${j.progress}%`:''}</span>{j.state==='FAILED'&&j.error_message&&<p role="alert" class="live-error">{j.error_message}</p>}{['UPLOADING','QUEUED','RUNNING'].includes(j.state)&&<button type="button" class="btn secondary" disabled={cancel.isPending} onClick={()=>cancel.mutate(j.id)}>取消导入</button>}{j.state==='SUCCEEDED'&&j.asset_id&&props.onReady&&<button type="button" class="btn secondary" onClick={()=>props.onReady?.(j.asset_id!)}>使用地图</button>}</div>)}{(jobs.error||cancel.error)&&<p role="alert" class="live-error">{String(jobs.error??cancel.error)}</p>}</section>;
+},{name:'AssetImportQueue',props:['project','onReady']});

@@ -50,7 +50,7 @@ public final class JobRecordCheck
                 return Map.of("document",new SceneModels.Document("test",null,null,List.of(),null,null));
             }
         };
-        var service=new JobService(mapper,scenes);
+        var service=new JobService(mapper,scenes,new CapacityService(null,100,8,32,8){@Override public void reserve(String lane,String id){}});
         var original=input(1,"original");
         String id=(String)service.submit(1,"p",original).get("id");
         String independent=(String)service.submit(1,"p",input(1,"independent")).get("id");

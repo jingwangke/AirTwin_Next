@@ -71,7 +71,7 @@ export function contextGeometry(buffer:ArrayBuffer, bounds:Bounds|null, scale:TH
     return geometry;
 }
 
-export async function loadGuangzhouContext(bounds:Bounds, signal:AbortSignal, add:(geometry:THREE.BufferGeometry)=>void, map?:CityMap|null, overview=false,panorama=false) {
+export async function loadGuangzhouContext(bounds:Bounds, signal:AbortSignal, add:(geometry:THREE.BufferGeometry)=>void, map?:CityMap|null, overview=false,panorama=false,detailBounds?:{westM:number;southM:number;eastM:number;northM:number}) {
     let data:CityTileManifest;
     if(map)data=map.manifest;
     else {
@@ -88,12 +88,14 @@ export async function loadGuangzhouContext(bounds:Bounds, signal:AbortSignal, ad
         (data.origin_wgs84[1]-bounds.originLatitude)*111320);
     if(![scale.x,scale.y,offset.x,offset.y].every(Number.isFinite))return 0;
     let tiles=data.tiles.filter(tile=>/^\d+_\d+$/.test(tile.id)&&Array.isArray(tile.bounds_m));
-    const distance=({bounds_m:[x0,y0,x1,y1]}:Tile)=>Math.hypot((x0+x1)*.5*scale.x+offset.x-bounds.widthM*.5,
-        (y0+y1)*.5*scale.y+offset.y-bounds.lengthM*.5);
+    const window=detailBounds??{westM:0,southM:0,eastM:bounds.widthM,northM:bounds.lengthM};
+    const centerX=(window.westM+window.eastM)/2,centerY=(window.southM+window.northM)/2;
+    const distance=({bounds_m:[x0,y0,x1,y1]}:Tile)=>Math.hypot((x0+x1)*.5*scale.x+offset.x-centerX,
+        (y0+y1)*.5*scale.y+offset.y-centerY);
     tiles.sort((a,b)=>distance(a)-distance(b));
     if(map?.indexed){
-        const nearby=tiles.filter(({bounds_m:[x0,y0,x1,y1]})=>x1*scale.x+offset.x>=-2500&&x0*scale.x+offset.x<=bounds.widthM+2500&&
-            y1*scale.y+offset.y>=-2500&&y0*scale.y+offset.y<=bounds.lengthM+2500);
+        const nearby=tiles.filter(({bounds_m:[x0,y0,x1,y1]})=>x1*scale.x+offset.x>=window.westM-2500&&x0*scale.x+offset.x<=window.eastM+2500&&
+            y1*scale.y+offset.y>=window.southM-2500&&y0*scale.y+offset.y<=window.northM+2500);
         if(map.overview&&(panorama||nearby.length>100)){
             const buffer=await map.overview(signal);
             if(signal.aborted)return 0;

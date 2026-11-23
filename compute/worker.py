@@ -5,18 +5,21 @@ import os
 import tempfile
 import time
 import urllib.request
+import uuid
+import random
 from pathlib import Path
 from process_runner import compute_input, supervise
 from radio_limits import LIMITS
 
 BASE=os.environ.get("API_URL","http://api:8080").rstrip("/")
 SECRET=os.environ["WORKER_SECRET"]
+WORKER_ID=str(uuid.uuid4())
 RADIO_ENABLED=os.environ.get("AIRTWIN_RADIO_ENABLED", "false").lower()=="true"
 if len(SECRET)<32: raise RuntimeError("WORKER_SECRET must be at least 32 characters")
 
 #Worker封装的一个HTTP请求工具
 def api(path,body=None,lease=None,binary=False):
-    headers={"X-AirTwin-Worker-Key":SECRET}
+    headers={"X-AirTwin-Worker-Key":SECRET,"X-AirTwin-Worker-Id":WORKER_ID}
     if RADIO_ENABLED: headers["X-AirTwin-Radio-Capable"]="true"
     if lease: headers["X-AirTwin-Lease"]=lease
     data=None if body is None else json.dumps(body,allow_nan=False).encode()
@@ -49,12 +52,15 @@ def run(job):
     print(f"job={job_id} state={state}",flush=True)
 
 if __name__=="__main__":
+    retry_delay=1.0
     while True:
         try:
             job=api("/claim",{})
+            retry_delay=1.0
             if job: run(job)
-            else: time.sleep(1)
+            else: time.sleep(random.uniform(0.8,1.5))
         except Exception as exc:
             # No credentials, tokens, or full input payloads in logs. Lease expiry recovers interrupted jobs.
             print(f"worker retry: {type(exc).__name__}",flush=True)
-            time.sleep(3)
+            time.sleep(random.uniform(retry_delay,retry_delay*1.5))
+            retry_delay=min(15.0,retry_delay*2)

@@ -15,7 +15,9 @@ public class AgentController {
     @PostMapping public AjaxResult create(@PathVariable String projectId,@Valid @RequestBody AgentService.Request request) {return AjaxResult.success(agent.create(SecurityUtils.getUserId(),projectId,request));}
     @GetMapping("/{id}") public AjaxResult get(@PathVariable String projectId,@PathVariable String id) {return AjaxResult.success(agent.get(SecurityUtils.getUserId(),projectId,id));}
     @PostMapping("/{id}/reply") public AjaxResult reply(@PathVariable String projectId,@PathVariable String id,@Valid @RequestBody AgentService.Reply request) {return AjaxResult.success(agent.reply(SecurityUtils.getUserId(),projectId,id,request));}
-    @PreAuthorize("@ss.hasPermi('airtwin:job:submit')")
+    @com.ruoyi.common.annotation.Log(title="AirTwin Agent 操作确认",businessType=com.ruoyi.common.enums.BusinessType.OTHER)
     @PostMapping("/{id}/confirm") public AjaxResult confirm(@PathVariable String projectId,@PathVariable String id,@Valid @RequestBody AgentService.Confirm request) {return AjaxResult.success(agent.confirm(SecurityUtils.getUserId(),projectId,id,request));}
     @PostMapping("/{id}/cancel") public AjaxResult cancel(@PathVariable String projectId,@PathVariable String id) {return AjaxResult.success(agent.cancel(SecurityUtils.getUserId(),projectId,id));}
+    @com.ruoyi.common.annotation.Log(title="AirTwin 对话删除",businessType=com.ruoyi.common.enums.BusinessType.DELETE)
+    @DeleteMapping("/{id}") public AjaxResult delete(@PathVariable String projectId,@PathVariable String id) {agent.deleteConversation(SecurityUtils.getUserId(),projectId,id);return AjaxResult.success();}
 }
