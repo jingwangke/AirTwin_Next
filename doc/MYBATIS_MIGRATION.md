@@ -10,8 +10,8 @@ AirTwin 新增 Java 业务沿用若依的 MyBatis，不再在 Service 中拼接 
 | JobService | AirTwinJobMapper | mapper/airtwin/AirTwinJobMapper.xml |
 | HealthController | AirTwinHealthMapper | mapper/airtwin/AirTwinHealthMapper.xml |
 
-Mapper 在 `ruoyi-admin/src/main/java/com/ruoyi/web/airtwin/mapper`；XML 在
-`ruoyi-admin/src/main/resources/mapper/airtwin`。复用已有 MapperScan、SqlSessionFactory
+Mapper 在 `airtwin-api/src/main/java/com/ruoyi/web/airtwin/mapper`；XML 在
+`airtwin-api/src/main/resources/mapper/airtwin`。复用已有 MapperScan、SqlSessionFactory
 和 Spring 事务管理器，不引入第二套数据源或 ORM。
 
 服务保留权限检查、业务校验、JSON 转换及事务边界。Mapper 使用命名参数绑定，

@@ -1,4 +1,4 @@
-﻿# AirTwin CI —— 四道闸门，按"失败时最快给出信号"排序。
+# AirTwin CI —— 四道闸门，按"失败时最快给出信号"排序。
 #
 # 设计意图：本项目此前的所有严重缺陷，都落在"没有任何自动化检查覆盖"的位置上
 # （compute/worker.py 的入口语法、前端迁移残留、未入库的静止资源）。
@@ -49,11 +49,12 @@ jobs:
       - name: mvn package
         run: mvn -B -ntp -DskipTests package
       - name: MapperContractCheck（无需数据库）
-        working-directory: ruoyi-admin/target
+        working-directory: airtwin-api/target
         run: |
           mkdir -p check && cd check
-          jar xf ../ruoyi-admin.jar
-          java -cp "../test-classes:BOOT-INF/classes:BOOT-INF/lib/*" com.ruoyi.web.airtwin.MapperContractCheck
+          jar xf ../airtwin-api.jar
+          java -cp "../test-classes:BOOT-INF/classes:BOOT-INF/lib/*" com.airtwin.web.airtwin.MapperContractCheck
+          java -cp "../test-classes:BOOT-INF/classes:BOOT-INF/lib/*" com.airtwin.web.airtwin.RedisCompatibilityCheck
 
   # ③ Python 单元测试：只跑轻量引擎，不含原生 Sionna 无线用例。
   #    test_radio_integration / test_radio_dependencies 需要 sionna-rt + mitsuba(LLVM)，

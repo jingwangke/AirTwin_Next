@@ -10,7 +10,7 @@ $path=Join-Path $directory $name
 $partial=$path+'.partial'
 try {
     $arguments=@('compose','-p','airtwin-next','-f','compose.yml','exec','-T','mysql','sh','-c',
-        'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mysqldump -u root --single-transaction --quick --hex-blob --no-tablespaces --set-gtid-purged=OFF --skip-add-locks --skip-comments --order-by-primary airtwin')
+        'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mysqldump -u root --init-command="SET SESSION sort_buffer_size=16777216" --single-transaction --quick --hex-blob --no-tablespaces --set-gtid-purged=OFF --skip-add-locks --skip-comments --order-by-primary airtwin')
     Invoke-DatabaseStream -Arguments $arguments -OutputPath $partial
     if((Get-Item -LiteralPath $partial).Length -lt 100) { throw 'Database dump unexpectedly empty' }
     Move-Item -LiteralPath $partial -Destination $path

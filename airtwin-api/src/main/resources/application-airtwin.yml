@@ -1,0 +1,42 @@
+server:
+  port: ${SERVER_PORT:8080}
+spring:
+  devtools:
+    restart:
+      enabled: false
+  servlet:
+    multipart:
+      max-file-size: 350000000B
+      max-request-size: 351000000B
+      file-size-threshold: 0B
+  datasource:
+    druid:
+      master:
+        url: ${MYSQL_URL:jdbc:mysql://localhost:3306/airtwin?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai}
+        username: ${MYSQL_USER:airtwin}
+        password: ${MYSQL_PASSWORD}
+      statViewServlet:
+        enabled: false
+      webStatFilter:
+        enabled: false
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD}
+      database: 0
+springdoc:
+  api-docs:
+    enabled: false
+  swagger-ui:
+    enabled: false
+logging:
+  level:
+    com.airtwin: info
+airtwin:
+  assets:
+    max-project-files: ${ASSET_MAX_PROJECT_FILES:100}
+    max-project-bytes: ${ASSET_MAX_PROJECT_BYTES:1000000000}
+  worker-secret: ${WORKER_SECRET:}
+  allowed-origins: ${ALLOWED_ORIGINS:http://localhost:5173}
+  bootstrap-admin-password: ${BOOTSTRAP_ADMIN_PASSWORD:}

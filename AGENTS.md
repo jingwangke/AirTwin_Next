@@ -1,7 +1,10 @@
 # AirTwin development conventions
 
 - Only change AirTwin_Next for this rewrite; do not modify the original platform.
-- Follow the existing RuoYi / Spring / MyBatis architecture for new Java features.
+- Use the AirTwin / Spring / MyBatis architecture for new Java features.
+- Java modules are airtwin-api, airtwin-framework, airtwin-identity and airtwin-common;
+  packages start with com.airtwin. Keep identity HTTP contracts and existing database
+  table names compatible. Preserve upstream authorship and LICENSE attribution.
 - Controllers handle HTTP and authorization; services own business rules and transactions;
   Mapper interfaces and XML own SQL. Do not add JdbcTemplate, JPA, or SQL strings to business services.
 - Keep SQL under resources/mapper/airtwin and interfaces in the corresponding mapper package.

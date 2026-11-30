@@ -1,0 +1,9 @@
+AirTwin includes software derived from RuoYi-Vue by yangzongzhuan.
+Upstream: https://github.com/yangzongzhuan/RuoYi-Vue
+Original upstream reference: 13db1fcef36bee9ce45d2d636a1d4e8f5ed5bbc3
+The MIT LICENSE and source author notices are retained.
+
+AirTwin modifies the package namespace, module organization, application configuration,
+identity naming and business services, and removes unused generator, Quartz and demo
+management components. Existing HTTP and database identities are retained for migration
+compatibility; retained upstream attribution is intentional.

@@ -1,0 +1,38 @@
+package com.airtwin.web.controller.system;
+
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RestController;
+import com.airtwin.common.core.controller.BaseController;
+import com.airtwin.common.core.domain.AjaxResult;
+import com.airtwin.common.core.domain.model.RegisterBody;
+import com.airtwin.common.utils.StringUtils;
+import com.airtwin.framework.web.service.RegistrationService;
+import com.airtwin.identity.service.SystemSettingService;
+
+/**
+ * 注册验证
+ * 
+ * @author ruoyi
+ */
+@RestController
+public class RegistrationController extends BaseController
+{
+    @Autowired
+    private RegistrationService registerService;
+
+    @Autowired
+    private SystemSettingService configService;
+
+    @PostMapping("/register")
+    public AjaxResult register(@RequestBody RegisterBody user)
+    {
+        if (!("true".equals(configService.selectConfigByKey("sys.account.registerUser"))))
+        {
+            return error("当前系统没有开启注册功能！");
+        }
+        String msg = registerService.register(user);
+        return StringUtils.isEmpty(msg) ? success() : error(msg);
+    }
+}

@@ -5,7 +5,7 @@ from pathlib import Path
 root=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(root/'agent'))
 from runtime import PLATFORM_ACTIONS, PLATFORM_QUERIES
-source=(root/'ruoyi-admin/src/main/java/com/ruoyi/web/airtwin/AgentPlatformTools.java').read_text(encoding='utf-8')
+source=(root/'airtwin-api/src/main/java/com/airtwin/web/airtwin/AgentPlatformTools.java').read_text(encoding='utf-8')
 for name,expected in [('QUERIES',PLATFORM_QUERIES),('ACTIONS',PLATFORM_ACTIONS)]:
     values=re.search(name+r'=Set\.of\((.*?)\);',source,re.S)
     assert values, name

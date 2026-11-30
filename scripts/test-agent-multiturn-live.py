@@ -31,7 +31,7 @@ def wait(run):
 try:
     captcha=api('/captchaImage')
     raw=subprocess.run(['docker','compose','exec','-T','redis','sh','-c','REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli --raw GET "$1"','sh','captcha_codes:'+captcha['uuid']],cwd=ROOT,capture_output=True,text=True,check=True).stdout.strip().strip('"')
-    token=api('/login',{'username':settings.get('BOOTSTRAP_ADMIN_USERNAME','admin'),'password':settings['BOOTSTRAP_ADMIN_PASSWORD'],'uuid':captcha['uuid'],'code':raw})['token']
+    token=api('/login',{'username':settings.get('BOOTSTRAP_ADMIN_USERNAME','airtwin'),'password':settings['BOOTSTRAP_ADMIN_PASSWORD'],'uuid':captcha['uuid'],'code':raw})['token']
     project=api('/airtwin/projects',{'name':name})['data']['id'];root='/airtwin/projects/'+project
     first=api(root+'/agent/runs',{'message':'这是公开的自动测试，请记住本对话测试代号 SKY42，回复已记下即可，不执行平台操作。','requestKey':uuid.uuid4().hex})['data']
     cid=first['conversation_id'];check(wait(first['id'])['state']=='SUCCEEDED','first conceptual chat succeeds without computation')

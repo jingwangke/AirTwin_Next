@@ -1,4 +1,4 @@
-// Spring/RuoYi protocol. Never fall back to mock data after a real request fails.
+// Spring/AirTwin protocol. Never fall back to mock data after a real request fails.
 export interface Page<T> { rows: T[]; total: number }
 export interface Project { id: string; name: string; owner_id?:number }
 export interface Scene { id: string; name: string; current_version: number }
@@ -102,7 +102,7 @@ export async function springJobExport(project:string, id:string, format:JobExpor
   const path=`${pid(project)}/jobs/${encodeURIComponent(id)}/export?${query}`
   const response=await fetch(`/spring${path}`,{signal,headers:{Accept:format==='json'?type:`${type}, application/json`,...(token?{Authorization:`Bearer ${token}`}:{})}})
   const content=response.headers.get('content-type')??''
-  // The JSON format and a RuoYi permission-error envelope may both be HTTP 200/application/json.
+  // The JSON format and a AirTwin permission-error envelope may both be HTTP 200/application/json.
   if(response.ok&&content.includes(type)&&/^attachment(?:;|$)/i.test(response.headers.get('content-disposition')??''))return response.blob()
   const data=content.includes('application/json')?await response.json().catch(()=>null):null
   if(response.status===401||data?.code===401)clearSession()

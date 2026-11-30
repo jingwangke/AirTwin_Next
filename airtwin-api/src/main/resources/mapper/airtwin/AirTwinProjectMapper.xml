@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.airtwin.web.airtwin.mapper.AirTwinProjectMapper">
+    <select id="lockProject" resultType="java.util.LinkedHashMap">
+        SELECT * FROM at_project WHERE id=#{id} AND owner_id=#{owner} FOR UPDATE
+    </select>
+    <select id="deletionSummary" resultType="java.util.LinkedHashMap">
+        SELECT (SELECT COUNT(*) FROM at_job WHERE project_id=#{id}) AS jobs,
+        (SELECT COUNT(DISTINCT COALESCE(record_id,id)) FROM at_job WHERE project_id=#{id} AND internal_dependency=FALSE) AS records,
+        (SELECT COUNT(*) FROM at_scene WHERE project_id=#{id}) AS scenes,
+        (SELECT COUNT(*) FROM at_asset WHERE project_id=#{id}) AS assets,
+        (SELECT COUNT(*) FROM at_job WHERE project_id=#{id} AND state NOT IN ('SUCCEEDED','FAILED','CANCELLED')) AS activeJobs
+    </select>
+    <delete id="deleteDependencies">DELETE d FROM at_job_dependency d JOIN at_job j ON j.id=d.job_id WHERE j.project_id=#{id}</delete>
+    <delete id="deleteJobs">DELETE FROM at_job WHERE project_id=#{id}</delete>
+    <delete id="deleteScenes">DELETE FROM at_scene WHERE project_id=#{id}</delete>
+    <delete id="deleteAssets">DELETE FROM at_asset WHERE project_id=#{id}</delete>
+    <select id="selectProjects" resultType="java.util.LinkedHashMap" useCache="false" flushCache="true">
+        SELECT * FROM at_project WHERE owner_id=#{owner} ORDER BY created_at DESC,id DESC LIMIT #{size} OFFSET #{offset}
+    </select>
+
+    <select id="countProjects" resultType="long" useCache="false" flushCache="true">
+        SELECT COUNT(*) FROM at_project WHERE owner_id=#{owner}
+    </select>
+
+    <select id="selectProject" resultType="java.util.LinkedHashMap" useCache="false" flushCache="true">
+        SELECT * FROM at_project WHERE id=#{id} AND owner_id=#{owner}
+    </select>
+
+    <insert id="insertProject">
+        INSERT INTO at_project(id,owner_id,name,description) VALUES(#{id},#{owner},#{name},#{description})
+    </insert>
+
+    <update id="updateProject">
+        UPDATE at_project SET name=#{name},description=#{description} WHERE id=#{id} AND owner_id=#{owner}
+    </update>
+
+    <delete id="deleteProject">
+        DELETE FROM at_project WHERE id=#{id} AND owner_id=#{owner}
+    </delete>
+</mapper>

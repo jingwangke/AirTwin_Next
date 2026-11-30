@@ -23,7 +23,7 @@ try {
     $ddl | docker compose exec -T mysql sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot --default-character-set=utf8mb4'
     if ($LASTEXITCODE -ne 0) { throw 'Isolated fixture setup failed; apply V17 first' }
     @("MYSQL_PASSWORD=$fixturePassword", "CONCURRENCY_DB_USER=$fixtureUser", "CONCURRENCY_JDBC_URL=jdbc:mysql://mysql:3306/$schema`?useUnicode=true&characterEncoding=utf8&serverTimezone=UTC") | Set-Content -LiteralPath $envPath -Encoding ascii
-    docker run --rm --network $network --env-file $envPath --entrypoint sh airtwin-next-mybatis-check -c 'cd /tmp && jar xf /build/ruoyi-admin/target/ruoyi-admin.jar && export CLASSPATH="/build/ruoyi-admin/target/test-classes:BOOT-INF/classes:BOOT-INF/lib/*" && java com.ruoyi.web.airtwin.QueueConcurrencyCheck'
+    docker run --rm --network $network --env-file $envPath --entrypoint sh airtwin-next-mybatis-check -c 'cd /tmp && jar xf /build/airtwin-api/target/airtwin-api.jar && export CLASSPATH="/build/airtwin-api/target/test-classes:BOOT-INF/classes:BOOT-INF/lib/*" && java com.airtwin.web.airtwin.QueueConcurrencyCheck'
     if ($LASTEXITCODE -ne 0) { throw 'Real MySQL concurrency checks failed' }
 }
 finally {

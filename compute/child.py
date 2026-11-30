@@ -5,6 +5,7 @@ import sys
 from pathlib import Path
 from radio_limits import LIMITS
 
+#限制资源
 folder=Path(sys.argv[1])
 job=json.loads((folder/"job.json").read_text(encoding="utf-8"))
 memory=(3 if job["kind"]=="RADIO_MAP" else 1)*1024*1024*1024

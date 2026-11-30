@@ -115,7 +115,7 @@ export const RadioResult = defineComponent((props: {
             {summary.missing!==null&&summary.missing>0&&<><dt>室外缺样</dt><dd>{summary.missing.toLocaleString()}</dd></>}
             <dt>{summary.missing?'RSS 达标率下限':'RSS 达标率'}</dt><dd>{summary.coverage===null?'—':`${summary.coverage.toFixed(1)}%`}</dd>
           </dl>
-          {summary.coverage!==null&&<p>门限 {threshold.value} dBm{nativeOnly.value?'；仅统计室外 Sionna 原始值。':summary.missing?'；历史结果有缺样。':summary.direct+summary.shadow?'；含历史模型补算。':''}</p>}
+          {summary.coverage!==null&&<p>门限 {threshold.value} dBm{nativeOnly.value?'':summary.missing?'；历史结果有缺样。':summary.direct+summary.shadow?'；含历史模型补算。':''}</p>}
           <h3>图层控制</h3><div class="radio-result-toolbar">
             {data.value.layers.length>1
                 ? <label>当前图层高度<select value={data.value.layers.indexOf(currentLayer)} onChange={(e: Event) => setIndex(Number((e.target as HTMLSelectElement).value))}>{data.value.layers.map((l, i) => <option key={l.heightM} value={i}>{l.heightM} 米</option>)}</select></label>
@@ -136,9 +136,8 @@ export const RadioResult = defineComponent((props: {
             </>}
             <RadioMetricLegend metric={metric.value}/>
           </div>{!currentLayer[metric.value] && <p role="status">{oldLayerNotice}</p>}
-          {nativeOnly.value&&metric.value==='rssDbm'&&<p>缺样仅补色，不计入统计。</p>}
           {view.value!=='surface'&&props.buildingStatus&&<p role="status">{props.buildingStatus}</p>}
-          <h3>点查询</h3><p role="status">{selectedPoint?<>{selectedPoint.coordinates}<br/>{selectedPoint.value}</>:'点击图上的网格查看采样值。'}</p>
+          {selectedPoint&&<p role="status">{selectedPoint.coordinates}<br/>{selectedPoint.value}</p>}
         </section>;
         const info=radioMetrics[metric.value];
         return <div class={['live-replay','radio-result',view.value==='overlay'&&'radio-result--immersive']}>

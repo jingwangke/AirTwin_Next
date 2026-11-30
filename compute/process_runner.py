@@ -13,7 +13,7 @@ from radio_limits import LIMITS
 
 
 def child_environment(source):
-    # Allowlist, rather than trying to predict every future secret variable.白名单
+    # 白名单 Allowlist, rather than trying to predict every future secret variable.
     allowed = {"PATH", "SYSTEMROOT", "WINDIR", "LANG", "LC_ALL", "TZ",
                "OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "PROJ_NETWORK",
                "PYTHONDONTWRITEBYTECODE", "PYTHONUNBUFFERED"}
@@ -37,8 +37,9 @@ def supervise(folder, heartbeat, *, command=None, timeout=180, heartbeat_interva
     process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                                text=True, encoding="utf-8", errors="replace",
                                env=child_environment(os.environ), start_new_session=os.name == "posix")
+    #线程安全
     events = queue.Queue(maxsize=1000)
-
+    #readline()可能阻塞，等待子进程输出一行内容，如果主线程卡在这里，就不能按时发心跳，所以需要单独的读取线程
     def read_events():
         while True:
             # A buggy engine cannot force the parent to allocate an unlimited log line.
@@ -63,6 +64,7 @@ def supervise(folder, heartbeat, *, command=None, timeout=180, heartbeat_interva
     progress, error = 0, "Compute process failed"
 
     def drain():
+        #nonlocal:修改外层supervise（）中的progress和error
         nonlocal progress, error
         while True:
             try:

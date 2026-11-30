@@ -9,8 +9,7 @@ services:
       MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Run scripts/init-env.ps1 first}
     volumes:
       - mysql-data:/var/lib/mysql
-      - ./sql/ry_20260417.sql:/docker-entrypoint-initdb.d/01-system.sql:ro
-      - ./sql/quartz.sql:/docker-entrypoint-initdb.d/02-quartz.sql:ro
+      - ./sql/identity.sql:/docker-entrypoint-initdb.d/01-system.sql:ro
       - ./deploy/03-airtwin.sql:/docker-entrypoint-initdb.d/03-airtwin.sql:ro
     healthcheck:
       test: [CMD-SHELL, 'MYSQL_PWD="$$MYSQL_PASSWORD" mysql -h 127.0.0.1 -u airtwin -D airtwin -e "SELECT 1" >/dev/null 2>&1']

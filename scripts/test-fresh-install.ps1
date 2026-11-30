@@ -44,7 +44,7 @@ try {
         $checkPath=Join-Path ([IO.Path]::GetTempPath()) ('airtwin-restore-check-'+[Guid]::NewGuid().ToString('N')+'.sql')
         try {
             $dumpArgs=@('compose','-p',$project,'-f','compose.yml','-f','compose.verify.yml','exec','-T','mysql','sh','-c',
-                'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mysqldump -u root --single-transaction --quick --hex-blob --no-tablespaces --set-gtid-purged=OFF --skip-add-locks --skip-comments --order-by-primary airtwin')
+                'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mysqldump -u root --init-command="SET SESSION sort_buffer_size=16777216" --single-transaction --quick --hex-blob --no-tablespaces --set-gtid-purged=OFF --skip-add-locks --skip-comments --order-by-primary airtwin')
             Invoke-DatabaseStream -Arguments $dumpArgs -OutputPath $checkPath
             if((Get-FileHash -LiteralPath $checkPath -Algorithm SHA256).Hash -ne $manifest.sha256) {
                 throw 'Restored schema/data differs from the deterministic backup; API was not started'

@@ -40,7 +40,7 @@ function Login([string]$username, [string]$password) {
     $code = ($raw -join '').Trim('"')
     return Api '/login' 'POST' @{username=$username;password=$password;uuid=$captcha.uuid;code=$code}
 }
-$adminUsername = if ($settings.BOOTSTRAP_ADMIN_USERNAME) { $settings.BOOTSTRAP_ADMIN_USERNAME } else { 'admin' }
+$adminUsername = if ($settings.BOOTSTRAP_ADMIN_USERNAME) { $settings.BOOTSTRAP_ADMIN_USERNAME } else { 'airtwin' }
 $adminPassword = $settings.BOOTSTRAP_ADMIN_PASSWORD
 if ($PromptForPassword) {
     $credential = Get-Credential -UserName $adminUsername -Message 'AirTwin test administrator password'
@@ -63,7 +63,13 @@ $me = Api '/getInfo' 'GET' $null $token
 Check ($me.user.userName -eq $adminUsername) 'current identity'
 Test-LegacySurface $token 'administrator'
 Test-LegacySurface '' 'anonymous'
-$health=Api '/airtwin/health' 'GET' $null $token
+$health=$null
+# The API can accept logins before a newly started Worker finishes its retry delay.
+for($attempt=0;$attempt -lt 45;$attempt++) {
+    $health=Api '/airtwin/health' 'GET' $null $token
+    if($health.code -eq 200 -and $health.data.workerOnline) { break }
+    Start-Sleep -Seconds 1
+}
 Check ($health.code -eq 200 -and $health.data.mysql -eq 'up' -and $health.data.redis -eq 'up' -and $health.data.workerOnline) 'MySQL Redis and compute worker readiness'
 $caps = Api '/airtwin/capabilities' 'GET' $null $token
 Check ($caps.code -eq 200 -and $caps.data.trajectoryPlanning -eq $false) 'capabilities do not claim unimplemented planning'

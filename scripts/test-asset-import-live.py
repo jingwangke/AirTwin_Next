@@ -46,7 +46,7 @@ def wait_import(id):
 
 try:
     captcha=api('/captchaImage');raw=subprocess.run(['docker','compose','exec','-T','redis','sh','-c','REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli --raw GET "$1"','sh','captcha_codes:'+captcha['uuid']],cwd=ROOT,capture_output=True,text=True,check=True).stdout.strip().strip('"')
-    token=api('/login',{'username':settings.get('BOOTSTRAP_ADMIN_USERNAME','admin'),'password':settings['BOOTSTRAP_ADMIN_PASSWORD'],'uuid':captcha['uuid'],'code':raw})['token']
+    token=api('/login',{'username':settings.get('BOOTSTRAP_ADMIN_USERNAME','airtwin'),'password':settings['BOOTSTRAP_ADMIN_PASSWORD'],'uuid':captcha['uuid'],'code':raw})['token']
     project=api('/airtwin/projects',{'name':name})['data']['id'];root='/airtwin/projects/'+project
     content,mesh=archive();key=uuid.uuid4().hex;check(len(content)>5000000,'fixture crosses legacy synchronous size threshold')
     started=upload(content,key);check(started['code']==200 and started['data']['state'] in ('QUEUED','RUNNING','SUCCEEDED'),'upload returns a durable import job')

@@ -13,7 +13,7 @@ class Fixture:
     def __enter__(self):
         settings=dict(line.split('=',1) for line in ROOT.joinpath('.env').read_text(encoding='utf-8-sig').splitlines() if '=' in line and not line.startswith('#'))
         c=self.api('/captchaImage');raw=subprocess.run(['docker','compose','exec','-T','redis','sh','-c','REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli --raw GET "$1"','sh','captcha_codes:'+c['uuid']],cwd=ROOT,capture_output=True,text=True,check=True).stdout.strip().strip('"')
-        self.token=self.api('/login',{'username':settings.get('BOOTSTRAP_ADMIN_USERNAME','admin'),'password':settings['BOOTSTRAP_ADMIN_PASSWORD'],'uuid':c['uuid'],'code':raw})['token']
+        self.token=self.api('/login',{'username':settings.get('BOOTSTRAP_ADMIN_USERNAME','airtwin'),'password':settings['BOOTSTRAP_ADMIN_PASSWORD'],'uuid':c['uuid'],'code':raw})['token']
         try:
             self.project=self.api('/airtwin/projects',{'name':self.name})['data']['id'];self.root='/airtwin/projects/'+self.project
             doc=json.loads(ROOT.joinpath('doc/scene-example.json').read_text(encoding='utf-8-sig'));doc['bounds'].update(widthM=100,lengthM=100,maxAltitudeM=100)

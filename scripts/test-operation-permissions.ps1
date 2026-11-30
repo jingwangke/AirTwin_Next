@@ -4,14 +4,14 @@ function New-AirTwinTestRole([string]$Key,[string]$AdminToken) {
     $menuIds=@{}
     foreach($code in $codes) {
         $matching=@($menu.data | Where-Object perms -eq $code)
-        Check ($matching.Count -eq 1) "registered RuoYi permission $code"
+        Check ($matching.Count -eq 1) "registered AirTwin permission $code"
         $menuIds[$code]=$matching[0].menuId
     }
     $body=@{roleName=$Key;roleKey=$Key;roleSort=10;status='0';menuIds=@($menuIds[$codes[0]])}
     Check ((Api '/system/role' 'POST' $body $AdminToken).code -eq 200) 'create role with submit only'
     $roles=Api "/system/role/list?roleKey=$Key" 'GET' $null $AdminToken
     $body.roleId=($roles.rows | Where-Object roleKey -eq $Key).roleId
-    Check ($null -ne $body.roleId) 'test operation role stored by RuoYi'
+    Check ($null -ne $body.roleId) 'test operation role stored by AirTwin'
     return @{body=$body;codes=$codes;menuIds=$menuIds}
 }
 
@@ -34,7 +34,7 @@ function Test-AirTwinOperationPermissions([string]$ProjectId,[long]$UserId,[stri
 
     $body=$Role.body
     $roleId=$body.roleId
-    Check ((Api "/system/role/authUser/selectAll?roleId=$roleId&userIds=$UserId" 'PUT' $null $AdminToken).code -eq 200) 'assign submit-only role through RuoYi'
+    Check ((Api "/system/role/authUser/selectAll?roleId=$roleId&userIds=$UserId" 'PUT' $null $AdminToken).code -eq 200) 'assign submit-only role through AirTwin'
     try {
         $me=Api '/airtwin/permissions' 'GET' $null $OwnerToken
         Check (@($me.data).Count -eq 1 -and $me.data -contains 'airtwin:job:submit') 'UI permission endpoint uses current role grants'

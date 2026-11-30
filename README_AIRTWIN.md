@@ -9,7 +9,7 @@
 - 上游提交：`13db1fcef36bee9ce45d2d636a1d4e8f5ed5bbc3`
 - Spring Boot **4.1.2**（实施时通过 Maven Central 元数据核实的最新正式版，排除 RC/SNAPSHOT）。
 - Docker Java 21、Spring Security、JWT + Redis、MyBatis、MySQL 8.4。
-- 保留上游 LICENSE 和 README。上游管理前端、代码生成器和 Quartz 源码暂保留用于追溯；Docker 不打包前端，代码生成及任务管理接口已禁止访问。后续再独立裁剪，避免在升级时混入大范围删改。
+- 保留上游 LICENSE、作者标注和来源说明。代码生成器、Quartz 和无用管理接口已裁剪；当前模块和兼容说明见 doc/CODEBASE_REORGANIZATION.md。Docker 不打包前端。
 
 ## 启动（Windows PowerShell）
 

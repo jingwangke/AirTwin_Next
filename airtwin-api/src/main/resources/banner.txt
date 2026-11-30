@@ -1,0 +1,3 @@
+AirTwin API
+Application Version: 0.1.0
+Spring Boot Version: ${spring-boot.version}

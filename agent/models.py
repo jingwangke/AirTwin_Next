@@ -10,7 +10,7 @@ def profiles():
     configured = os.environ.get('AGENT_MODELS_JSON', '').strip()
     path = Path(__file__).with_name('models.json')
     if not path.exists():
-        path = Path(__file__).resolve().parents[1] / 'ruoyi-admin/src/main/resources/agent-models.json'
+        path = Path(__file__).resolve().parents[1] / 'airtwin-api/src/main/resources/agent-models.json'
     rows = json.loads(configured or path.read_text(encoding='utf-8'))
     if not isinstance(rows, list) or not 1 <= len(rows) <= 32:
         raise ValueError('Invalid Agent model catalog')

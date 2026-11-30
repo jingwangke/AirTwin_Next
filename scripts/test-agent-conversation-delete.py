@@ -23,7 +23,7 @@ def check(condition,label):
 try:
     captcha=api('/captchaImage')
     raw=subprocess.run(['docker','compose','exec','-T','redis','sh','-c','REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli --raw GET "$1"','sh','captcha_codes:'+captcha['uuid']],cwd=ROOT,capture_output=True,text=True,check=True).stdout.strip().strip('"')
-    token=api('/login',{'username':settings.get('BOOTSTRAP_ADMIN_USERNAME','admin'),'password':settings['BOOTSTRAP_ADMIN_PASSWORD'],'uuid':captcha['uuid'],'code':raw})['token']
+    token=api('/login',{'username':settings.get('BOOTSTRAP_ADMIN_USERNAME','airtwin'),'password':settings['BOOTSTRAP_ADMIN_PASSWORD'],'uuid':captcha['uuid'],'code':raw})['token']
     project=api('/airtwin/projects',{'name':name})['data']['id'];root='/airtwin/projects/'+project
     pending=api(root+'/agent/runs',{'message':'查询项目概况','requestKey':uuid.uuid4().hex})['data']['id']
     check(api('/airtwin/projects/00000000-0000-0000-0000-000000000000/agent/runs/'+pending,method='DELETE',allow_error=True).get('code')==404,'wrong project cannot delete conversation')

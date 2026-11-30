@@ -560,7 +560,7 @@ const ProjectWorkbench = defineComponent((props: {
     </Teleport>
     {agentOpen.value&&<AgentPanel project={props.project} scene={scene.value} version={version.value} sourceJob={selectedJob.value} canSubmit={canSubmit.value} onOpenProject={props.onSelectProject} onOpenScene={(id:string)=>currentRegion(id)} onClose={()=>agentOpen.value=false} onOpenJob={j=>{refresh();openJob(j);}}/>}
     <aside id="workbench-resources" class="sidebar live-scroll">{props.projectControls}<div class="side-head"><b>项目资源</b><button aria-label="刷新区域与任务" onClick={async () => { void scenes.refetch(); refresh(); }}><RefreshCw size={14}/></button></div>
-      {mode.value==='result'?<div class="record-region" aria-label="本条计算的仿真区域"><span>本条计算区域</span><strong>{selected.value?.name??'读取区域…'}</strong><small>场景版本 v{version.value??'—'}</small></div>
+      {mode.value==='result'?<div class="record-region" aria-label="本条计算的仿真区域"><strong>{selected.value?.name??'读取区域…'}</strong><small>场景版本 v{version.value??'—'}</small></div>
         :<label>浏览区域<select aria-label="仿真区域" value={scene.value} onChange={(e:Event)=>currentRegion((e.target as HTMLSelectElement).value)}><option value="">选择浏览区域</option>{scenes.data?.rows.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label>}
       <Feedback error={scenes.error}/>{canSubmit.value&&<button type="button" class="import-trigger" onClick={openNewCalculation}><Plus size={15}/> 选择区域 / 新建计算</button>}
       <button type="button" class="side-section records-toggle" aria-expanded={recordsOpen.value} aria-controls="calculation-records" onClick={()=>{recordsOpen.value=!recordsOpen.value;}}>计算记录 · {jobs.data?records.value.length:'—'}</button>
