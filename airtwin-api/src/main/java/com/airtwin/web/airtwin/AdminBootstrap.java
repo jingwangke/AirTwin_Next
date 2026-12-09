@@ -1,11 +1,10 @@
 package com.airtwin.web.airtwin;
 
-import java.nio.charset.StandardCharsets;
 import org.springframework.beans.factory.InitializingBean;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Component;
 import com.airtwin.common.core.domain.entity.UserAccount;
+import com.airtwin.common.utils.SecurityUtils;
 import com.airtwin.identity.service.UserAccountService;
 
 /** Initializes only the deliberately locked seed account, never overwrites a real password. */
@@ -41,10 +40,10 @@ public class AdminBootstrap implements InitializingBean
         {
             return;
         }
-        if (password.length() < 6 || password.getBytes(StandardCharsets.UTF_8).length > 72)
+        if (!SecurityUtils.isValidPasswordLength(password))
         {
-            throw new IllegalStateException("BOOTSTRAP_ADMIN_PASSWORD must be at least 6 characters and at most 72 UTF-8 bytes");
+            throw new IllegalStateException("BOOTSTRAP_ADMIN_PASSWORD must be nonempty and at most 72 UTF-8 bytes");
         }
-        users.resetUserPwd(1L, new BCryptPasswordEncoder().encode(password));
+        users.resetUserPwd(1L, SecurityUtils.encryptPassword(password));
     }
 }

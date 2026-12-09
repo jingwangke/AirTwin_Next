@@ -17,8 +17,10 @@ def call(name, **args):
 
 class ScriptedModel:
     model="scripted-regression-fixture"
-    def __init__(self, responses): self.responses=iter(responses); self.messages=[]
-    def complete(self,messages,tools=None): self.messages.append(copy.deepcopy(messages));return next(self.responses)
+    def __init__(self, responses): self.responses=iter(responses); self.messages=[]; self.tool_batches=[]
+    def complete(self,messages,tools=None):
+        self.messages.append(copy.deepcopy(messages));self.tool_batches.append(tools)
+        return next(self.responses)
 
 class FixtureGateway:
     def __init__(self):self.calls=[]
@@ -68,7 +70,7 @@ class RuntimeTests(unittest.TestCase):
         history=[{'proposalKind':'RADIO_MAP'}]
         profile,prompt,tools=tool_profile({'message':'改成80米重新生成'},history)
         self.assertEqual(profile,'compute');self.assertIn('RADIO_MAP',prompt)
-        self.assertNotIn('plan_inspection',{tool['function']['name'] for tool in tools})
+        self.assertIn('plan_inspection',{tool['function']['name'] for tool in tools})
         _,_,tools=tool_profile({'message':'数字孪生是什么'},history)
         self.assertIn('answer_question',{tool['function']['name'] for tool in tools})
     def test_heatmap_and_coverage_synonyms_use_compute_tools(self):
@@ -76,7 +78,34 @@ class RuntimeTests(unittest.TestCase):
             profile,prompt,tools=tool_profile({'message':message})
             self.assertEqual(profile,'compute');self.assertIn('RADIO_MAP',prompt)
             self.assertIn('publish_proposal',{t['function']['name'] for t in tools})
-        self.assertEqual(tool_profile({'message':'导出热力图结果'})[0],'platform')
+        self.assertEqual(tool_profile({'message':'导出热力图结果'})[0],'mixed')
+    def test_mixed_intent_can_read_assets_then_propose_scene_validation(self):
+        run={**RUN,'request_json':{'message':'查看建筑文件并做区域校验'}}
+        model=ScriptedModel([call('platform_query',query='list_assets',argumentsJson='{}'),call('get_project_context'),
+            call('publish_proposal',kind='VALIDATE_SCENE',optionsJson='{}',summary='校验固定版本区域')])
+        gateway=FixtureGateway();result=run_agent(run,gateway,model)
+        self.assertEqual(result['state'],'WAITING_CONFIRMATION')
+        self.assertEqual(result['proposal']['kind'],'VALIDATE_SCENE')
+        self.assertEqual([item['name'] for item in gateway.calls],['platform_query','get_project_context'])
+        self.assertIn('先提出修改方案',model.messages[0][0]['content'])
+    def test_station_change_for_later_compute_only_previews_the_first_action(self):
+        run={**RUN,'request_json':{'message':'把 BS1 功率改成 46 dBm 后重算 40m 覆盖'}}
+        gateway=FixtureGateway();model=ScriptedModel([call('platform_query',query='get_scene',argumentsJson='{}'),
+            call('propose_platform_operation',action='update_station',argumentsJson='{"stationId":"BS1","sectorId":"S1","expectedVersion":1,"patch":{"txPowerDbm":46}}',summary='保存功率修改后再重算覆盖')])
+        result=run_agent(run,gateway,model)
+        self.assertEqual(result['state'],'WAITING_CONFIRMATION')
+        self.assertIsNone(result['proposal'])
+        self.assertEqual(result['operation']['action'],'update_station')
+        self.assertEqual([item['name'] for item in gateway.calls],['platform_query','preview_platform_operation'])
+    def test_sinr_rsrp_conceptual_answer_does_not_need_project_context(self):
+        request={'message':'无线覆盖中 SINR 和 RSRP 的区别是什么？','uiContext':{'selectedStationId':'BS1','activeHeightM':40,'activeMetric':'sinrDb'}}
+        run={**RUN,'request_json':request};gateway=FixtureGateway()
+        model=ScriptedModel([call('answer_question',answer='SINR 衡量信号与干扰噪声比，RSRP 衡量参考信号接收功率。')])
+        result=run_agent(run,gateway,model)
+        self.assertEqual(result['state'],'SUCCEEDED');self.assertEqual(gateway.calls,[])
+        self.assertIn('answer_question',{tool['function']['name'] for tool in model.tool_batches[0]})
+        self.assertEqual(json.loads(model.messages[0][1]['content'])['currentRequest'],request)
+        self.assertIn('只读视口提示',model.messages[0][0]['content'])
     def test_batched_read_tools_are_consumed_without_dropping_the_response(self):
         response=call('get_project_context');other=call('get_mission_context')['choices'][0]['message']['tool_calls'][0];other['id']='c2'
         response['choices'][0]['message']['tool_calls'].append(other)
@@ -84,10 +113,38 @@ class RuntimeTests(unittest.TestCase):
         self.assertEqual(result['state'],'WAITING_CONFIRMATION');self.assertEqual(len(gateway.calls),2)
         self.assertEqual(result['telemetry']['modelCalls'],2)
     def test_empty_tool_responses_pause_with_a_specific_protocol_code(self):
-        empty={'choices':[{'message':{'content':'no tool'},'finish_reason':'stop'}]}
+        empty={'choices':[{'message':{'content':'  ','tool_calls':[]},'finish_reason':'stop'}]}
         result,_,_=self.execute(empty,empty)
         self.assertEqual(result['state'],'WAITING_INPUT');self.assertIn('MODEL_NO_TOOL_CALL',result['answer'])
         self.assertEqual(result['telemetry']['modelCalls'],2)
+    def test_clean_stopped_conceptual_reply_is_durable_without_a_tool(self):
+        run={**RUN,'request_json':{'message':'RSRP 是什么？'}}
+        response={'choices':[{'message':{'content':'  RSRP 是参考信号接收功率。  ','tool_calls':[]},'finish_reason':'stop'}]}
+        gateway=DurableGateway(lambda state,span:bool(state['final']))
+        with patch('builtins.print'):
+            with self.assertRaises(Crash):run_agent(run,gateway,ScriptedModel([response]))
+            gateway.crash_when=None
+            result=run_agent(gateway.recovered(),gateway,ScriptedModel([]))
+        self.assertEqual(result['state'],'SUCCEEDED');self.assertEqual(result['answer'],'RSRP 是参考信号接收功率。')
+        self.assertEqual(result['telemetry']['modelCalls'],1);self.assertEqual(gateway.calls,[])
+        self.assertEqual(gateway.spans[-1]['status'],'SUCCEEDED')
+    def test_plain_response_cannot_close_a_platform_request_or_claim_execution(self):
+        for message,content,reason in [('更新基站并校验区域','当然可以。','stop'),('什么是 SINR？并生成覆盖图','SINR 是一个比值。','stop'),
+            ('什么是 SINR？','已提交计算。','stop'),('什么是 SINR？','SINR 衡量通信质量。','length')]:
+            with self.subTest(message=message,content=content,reason=reason):
+                run={**RUN,'request_json':{'message':message}}
+                response={'choices':[{'message':{'content':content},'finish_reason':reason}]}
+                result=run_agent(run,FixtureGateway(),ScriptedModel([response,response]))
+                self.assertEqual(result['state'],'WAITING_INPUT')
+                self.assertIn('MODEL_NO_TOOL_CALL',result['answer'])
+    def test_malformed_tool_envelopes_do_not_become_plain_answers(self):
+        run={**RUN,'request_json':{'message':'什么是 SINR？'}}
+        for calls in ({},False,[{'id':'c1','function':{'name':[], 'arguments':'{}'}}]):
+            with self.subTest(calls=calls):
+                response={'choices':[{'message':{'content':'SINR 是一个比值。','tool_calls':calls},'finish_reason':'stop'}]}
+                result=run_agent(run,FixtureGateway(),ScriptedModel([response,response]))
+                self.assertEqual(result['state'],'WAITING_INPUT')
+                self.assertIn('MODEL_NO_TOOL_CALL',result['answer'])
     def test_unsafe_batch_cannot_mix_a_proposal_and_reads(self):
         response=call('get_project_context');other=call('publish_proposal',kind='VALIDATE_SCENE',optionsJson='{}',summary='校验')['choices'][0]['message']['tool_calls'][0];other['id']='c2'
         response['choices'][0]['message']['tool_calls'].append(other)
@@ -130,9 +187,9 @@ class RuntimeTests(unittest.TestCase):
     def test_resumption_does_not_reset_call_budget(self):
         gateway=DurableGateway()
         with patch('builtins.print'):run_agent(RUN,gateway,ScriptedModel([call('ask_user',question='请补充')]))
-        gateway.saved.update(final=None,modelCalls=6,pending=None,activeTool=None)
+        gateway.saved.update(final=None,modelCalls=8,pending=None,activeTool=None)
         with patch('builtins.print'):result=run_agent(gateway.recovered(),gateway,ScriptedModel([]))
-        self.assertEqual(result['state'],'FAILED');self.assertEqual(result['telemetry']['modelCalls'],6)
+        self.assertEqual(result['state'],'FAILED');self.assertEqual(result['telemetry']['modelCalls'],8)
     def test_platform_query_uses_resource_evidence(self):
         result,gateway,_=self.execute(call('platform_query',query='list_assets',argumentsJson='{}'),call('finish_analysis',answer='项目文件中有 stations.xlsx。',evidenceJobIds=['platform:list_assets']))
         self.assertEqual(result['state'],'SUCCEEDED');self.assertEqual(len(gateway.calls),1)
@@ -172,13 +229,13 @@ class RuntimeTests(unittest.TestCase):
     def execute(self,*responses):
         gateway=FixtureGateway();model=ScriptedModel(responses)
         run=copy.deepcopy(RUN)
-        if any(r.get('choices',[{}])[0].get('message',{}).get('tool_calls',[{}])[0].get('function',{}).get('name') in ('platform_query','propose_platform_operation') for r in responses):run['request_json']['message']='查询或修改项目资料'
         return run_agent(run,gateway,model),gateway,model
-    def test_profiles_keep_schema_context_small(self):
-        profile,prompt,tools=tool_profile({'message':'规划三架无人机巡检'})
-        self.assertEqual(profile,'compute');self.assertNotIn('platform_query',{t['function']['name'] for t in tools})
-        profile,prompt,tools=tool_profile({'message':'导出航线结果'})
-        self.assertEqual(profile,'platform');self.assertNotIn('plan_inspection',{t['function']['name'] for t in tools})
+    def test_all_profiles_expose_the_unified_catalog(self):
+        profiles=[tool_profile({'message':message}) for message in ('规划三架无人机巡检','列出建筑文件','查看建筑文件并做区域校验','RSRP 是什么？')]
+        self.assertEqual([profile for profile,_,_ in profiles],['compute','platform','mixed','general'])
+        for _,_,tools in profiles:
+            self.assertEqual(tools,profiles[0][2])
+            self.assertTrue({'plan_inspection','platform_query','propose_platform_operation','answer_question'}<={t['function']['name'] for t in tools})
     def test_proposal_never_submits_compute(self):
         result,gateway,_=self.execute(call('get_project_context'),call('publish_proposal',kind='VALIDATE_SCENE',optionsJson='{}',summary='校验场景'))
         self.assertEqual(result['state'],'WAITING_CONFIRMATION')
@@ -202,13 +259,27 @@ class RuntimeTests(unittest.TestCase):
         result,_,_=self.execute(call('get_project_context'),call('get_job_details',jobId='job1'),call('finish_analysis',answer='任务失败，metadata.error_message 为 No route。',evidenceJobIds=['job1']))
         self.assertEqual(result['state'],'SUCCEEDED');self.assertIn('job1',result['answer'])
     def test_loop_is_bounded(self):
-        result,_,_=self.execute(*[call('get_project_context') for _ in range(6)])
-        self.assertEqual(result['state'],'FAILED');self.assertEqual(result['telemetry']['modelCalls'],6)
+        result,_,_=self.execute(*[call('get_project_context') for _ in range(8)])
+        self.assertEqual(result['state'],'FAILED');self.assertEqual(result['telemetry']['modelCalls'],8)
+        accepted,_,_=self.execute(*[call('get_project_context') for _ in range(7)],call('publish_proposal',kind='VALIDATE_SCENE',optionsJson='{}',summary='校验'))
+        self.assertEqual(accepted['state'],'WAITING_CONFIRMATION');self.assertEqual(accepted['telemetry']['modelCalls'],8)
     def test_usage_budget(self):
-        response=call('get_project_context');response['usage']['prompt_tokens']=40001
-        result,_,_=self.execute(response);self.assertEqual(result['state'],'FAILED')
+        for reported in (40001,'40001'):
+            response=call('get_project_context');response['usage']['prompt_tokens']=reported
+            result,_,_=self.execute(response);self.assertEqual(result['state'],'FAILED')
+    def test_partial_provider_usage_does_not_refund_server_reservation(self):
+        response=call('answer_question',answer='SINR 衡量信号与干扰噪声比。');response['usage']={'prompt_tokens':100}
+        gateway=DurableGateway()
+        with patch('builtins.print'):result=run_agent(RUN,gateway,ScriptedModel([response]))
+        self.assertEqual(result['telemetry']['usage']['prompt_tokens'],100)
+        completed=next(s for s in gateway.spans if s['kind']=='model_call' and s['status']=='SUCCEEDED')
+        self.assertFalse(completed['tokensKnown'])
     def test_deadline_before_model(self):
-        times=iter([0,66,66]);result=run_agent(RUN,FixtureGateway(),ScriptedModel([]),clock=lambda:next(times))
+        times=iter([0,90.001,90.001]);result=run_agent(RUN,FixtureGateway(),ScriptedModel([]),clock=lambda:next(times))
+        self.assertEqual(result['state'],'FAILED')
+        times=iter([0,89.999,90,90]);result=run_agent(RUN,FixtureGateway(),ScriptedModel([call('ask_user',question='请选择区域')]),clock=lambda:next(times))
+        self.assertEqual(result['state'],'WAITING_INPUT')
+        times=iter([0,89.999,90.001,90.001]);result=run_agent(RUN,FixtureGateway(),ScriptedModel([call('ask_user',question='请选择区域')]),clock=lambda:next(times))
         self.assertEqual(result['state'],'FAILED')
     def test_schema_rejects_extra_identity(self):
         with self.assertRaises(ValueError):validate_arguments('get_job_details',{'jobId':'job1','ownerId':1})

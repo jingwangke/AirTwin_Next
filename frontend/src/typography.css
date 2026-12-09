@@ -43,19 +43,12 @@
   font-weight: 600;
   letter-spacing: -.02em;
 }
-.live-theme.live-theme .brand-caption {
-  font-family: var(--font-heading);
-  font-weight: 600;
-  letter-spacing: -.02em;
-}
-.live-theme.live-theme :is(.brand-name,.login-mark,.login-art-brand,.login-art h2) {
+.live-theme.live-theme :is(.brand-name,.login-mark) {
   font-family: var(--font-heading);
   font-weight: 600;
   letter-spacing: -.025em;
 }
-.live-theme.live-theme :is(.login-art-title,.map-placeholder h2) {letter-spacing:-.02em;font-weight:600;}
-.live-theme.live-theme :is(.login-art-caption,.login-art-brand span) {font-family:var(--font-ui);font-weight:400;letter-spacing:0;}
-.live-theme.live-theme :is(.login-art-foot,[lang=en].eyebrow) {font-family:var(--font-heading);font-weight:500;letter-spacing:.1em;}
+.live-theme.live-theme :is(.map-placeholder h2) {letter-spacing:-.02em;font-weight:600;}
 .live-theme.live-theme :is(.btn,.project-action,.view-switch button,.import-trigger) {font-weight:500;}
 .live-theme.live-theme :is(input[type=number],.task-id input,textarea,pre,code,.live-position,.capacity b,.preview-stats dd,.preview-table td,.result-status strong,.station-label,.scene-controls span) {
   font-family:var(--font-data);

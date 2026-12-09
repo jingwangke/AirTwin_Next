@@ -1,7 +1,20 @@
-import { defineComponent, shallowRef, computed, reactive, defineAsyncComponent, Suspense, Teleport, h, useId, type VNodeChild } from 'vue';
-import { watchLifecycle } from '../composables/lifecycle';
-export const LoginArtwork = defineComponent((props: {}, { slots }) => {
-    return () => {
-        return <section class="login-art"><div class="login-art-brand">AirTwin<span>低空电磁数字孪生</span></div><h2>AIR<span>TWIN</span></h2><p class="login-art-title">城市之上，<br />连接另一层现实。</p><p class="login-art-caption">区域建模 / 无线覆盖 / 多机协同</p><svg viewBox="0 0 700 500" aria-hidden="true"><defs><radialGradient id="portal"><stop stop-color="#193e33"/><stop offset="1" stop-color="#0b1814"/></radialGradient></defs><ellipse cx="350" cy="270" rx="300" ry="205" fill="url(#portal)"/><g fill="none" stroke="#668b76" opacity=".35"><ellipse cx="350" cy="270" rx="320" ry="222"/><ellipse cx="350" cy="270" rx="275" ry="185"/>{[0, 1, 2, 3, 4, 5].map(i => <path key={i} d={`M ${120 + i * 45} 370 L ${370 + i * 38} 180 M ${140 + i * 60} 170 L ${390 + i * 35} 390`}/>)}</g><g stroke="#5b9a80" stroke-width="1">{Array.from({ length: 32 }, (_, i) => { const x = 155 + (i % 8) * 48 + (Math.floor(i / 8) % 2) * 15, y = 240 + Math.floor(i / 8) * 36, h = 22 + (i * 37 % 75); return <g key={i}><path d={`M${x} ${y}v${-h}l18 -10 18 10v${h}l-18 10Z`} fill="#15382d"/><path d={`M${x} ${y - h}l18 10 18 -10 M${x + 18} ${y - h + 10}v${h}`} fill="none"/>{i % 7 === 0 && <circle cx={x + 18} cy={y - h - 10} r="3" fill="#bdd868" stroke="none"/>}</g>; })}</g><g fill="none" stroke-width="2"><path d="M115 270 Q300 10 580 230" stroke="#bdd868"/><path d="M160 340 Q440 130 580 300" stroke="#64bec1" stroke-dasharray="5 7"/></g><g fill="#bdd868"><circle cx="115" cy="270" r="4"/><circle cx="580" cy="230" r="4"/><path d="m335 112 12 -7 12 7 -12 7Z"/></g></svg><span class="login-art-foot">AIRSPACE · COMMUNICATION · DIGITAL TWIN</span></section>;
-    };
-}, { name: "LoginArtwork", props: [], inheritAttrs: false });
+import { defineComponent } from 'vue';
+import loginHeroUrl from '../assets/login-hero-uav.jpg';
+
+export const LoginArtwork = defineComponent({
+    setup() {
+        return () => <section class="login-art" aria-labelledby="login-art-title">
+            <img class="login-hero-img" src={loginHeroUrl} alt="" aria-hidden="true" fetchpriority="high"/>
+            <div class="login-art-heading">
+                <span class="login-art-eyebrow" lang="en">LOW-ALTITUDE RF DIGITAL TWIN</span>
+                <h2 id="login-art-title">低空电磁数字孪生</h2>
+                <p>三维城市场景建模 · 无线覆盖仿真 · 多无人机协同航迹规划</p>
+            </div>
+            <dl class="login-telemetry" aria-label="仿真能力">
+                <div><dt>空域分层</dt><dd>20–120 m</dd></div>
+                <div><dt>电磁场强</dt><dd>SINR · RSRP</dd></div>
+                <div><dt>多机协同</dt><dd>3D 航迹规划</dd></div>
+            </dl>
+        </section>;
+    },
+});

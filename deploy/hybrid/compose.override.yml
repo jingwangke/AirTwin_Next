@@ -1,0 +1,28 @@
+# Loaded automatically alongside /opt/airtwin/compose.yml.
+services:
+  api:
+    image: airtwin-server-api:20261206-password1
+    env_file:
+      - path: ./hybrid-models.env
+        format: raw
+    environment:
+      AIRTWIN_RADIO_ENABLED: "true"
+      AGENT_ENABLED: "true"
+      AGENT_SECRET: ${AGENT_SECRET:?Install the hybrid package first}
+      AGENT_METRICS_SECRET: ${AGENT_METRICS_SECRET:?Install the hybrid package first}
+      SPRING_SERVLET_MULTIPART_MAXFILESIZE: 350000000B
+      SPRING_SERVLET_MULTIPART_MAXREQUESTSIZE: 351000000B
+      ASSET_MAX_PROJECT_FILES: "100"
+      ASSET_MAX_PROJECT_BYTES: "1000000000"
+      JAVA_TOOL_OPTIONS: -Xms128m -Xmx448m -XX:MaxMetaspaceSize=160m -XX:ReservedCodeCacheSize=64m -XX:MaxDirectMemorySize=32m -XX:+UseSerialGC -XX:ActiveProcessorCount=2 -XX:+ExitOnOutOfMemoryError
+    ports:
+      - "127.0.0.1:${INTERNAL_API_PORT:-18080}:8080"
+    mem_limit: 768m
+    memswap_limit: 1024m
+  worker:
+    # Existing lightweight cloud Worker is stopped by the installer.
+    profiles: [cloud-worker-disabled]
+  web:
+    image: airtwin-server-web:20261206-hybrid
+    volumes:
+      - ./change-password.html:/usr/share/nginx/html/change-password.html:ro

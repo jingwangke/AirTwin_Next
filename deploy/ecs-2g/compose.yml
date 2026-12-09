@@ -1,0 +1,135 @@
+name: airtwin-ecs
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  mysql:
+    image: mysql:8.4
+    pull_policy: never
+    command:
+      - --innodb-buffer-pool-size=128M
+      - --max-connections=30
+      - --performance-schema=OFF
+      - --mysqlx=OFF
+      - --temptable-max-ram=32M
+      - --table-open-cache=256
+    environment:
+      MYSQL_DATABASE: airtwin
+      MYSQL_USER: airtwin
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?Run python3 init-env.py}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Run python3 init-env.py}
+    volumes:
+      - mysql-data:/var/lib/mysql
+      - ./sql/identity.sql:/docker-entrypoint-initdb.d/01-system.sql:ro
+      - ./sql/03-airtwin.sql:/docker-entrypoint-initdb.d/03-airtwin.sql:ro
+    healthcheck:
+      test: [CMD-SHELL, 'MYSQL_PWD="$$MYSQL_PASSWORD" mysql -h 127.0.0.1 -u airtwin -D airtwin -e "SELECT 1" >/dev/null 2>&1']
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 60s
+    mem_limit: 512m
+    memswap_limit: 768m
+    restart: unless-stopped
+    logging: *logging
+  redis:
+    image: redis:7.4-alpine
+    pull_policy: never
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?Run python3 init-env.py}
+    command: [sh, -c, 'exec redis-server --appendonly yes --maxmemory 48mb --maxmemory-policy noeviction --requirepass "$$REDIS_PASSWORD"']
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: [CMD-SHELL, 'REDISCLI_AUTH="$$REDIS_PASSWORD" redis-cli ping | grep -q PONG']
+      interval: 10s
+      timeout: 3s
+      retries: 20
+    mem_limit: 96m
+    restart: unless-stopped
+    logging: *logging
+  api:
+    image: airtwin-server-api:20261206-password1
+    pull_policy: never
+    environment:
+      MYSQL_URL: jdbc:mysql://mysql:3306/airtwin?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai
+      MYSQL_USER: airtwin
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD}
+      REDIS_HOST: redis
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+      TOKEN_SECRET: ${TOKEN_SECRET:?Run python3 init-env.py}
+      WORKER_SECRET: ${WORKER_SECRET:?Run python3 init-env.py}
+      BOOTSTRAP_ADMIN_PASSWORD: ${BOOTSTRAP_ADMIN_PASSWORD:?Run python3 init-env.py}
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-http://localhost:8088}
+      JAVA_TOOL_OPTIONS: -Xms128m -Xmx320m -XX:MaxMetaspaceSize=160m -XX:ReservedCodeCacheSize=64m -XX:MaxDirectMemorySize=32m -XX:+UseSerialGC -XX:ActiveProcessorCount=2 -XX:+ExitOnOutOfMemoryError
+      SERVER_TOMCAT_THREADS_MAX: "32"
+      SERVER_TOMCAT_THREADS_MINSPARE: "4"
+      SERVER_TOMCAT_ACCEPTCOUNT: "50"
+      SPRING_DATASOURCE_DRUID_INITIALSIZE: "1"
+      SPRING_DATASOURCE_DRUID_MINIDLE: "1"
+      SPRING_DATASOURCE_DRUID_MAXACTIVE: "5"
+      SPRING_SERVLET_MULTIPART_MAXFILESIZE: 32MB
+      SPRING_SERVLET_MULTIPART_MAXREQUESTSIZE: 33MB
+      QUEUE_MAX_ACTIVE: "8"
+      QUEUE_MAX_RADIO: "1"
+      QUEUE_MAX_IMPORTS: "1"
+      ASSET_MAX_PROJECT_FILES: "50"
+      ASSET_MAX_PROJECT_BYTES: "100000000"
+      AGENT_ENABLED: "false"
+      AIRTWIN_RADIO_ENABLED: "false"
+    volumes:
+      - artifacts:/app/runtime/uploads
+      - logs:/app/runtime/logs
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    mem_limit: 640m
+    memswap_limit: 896m
+    restart: unless-stopped
+    logging: *logging
+  worker:
+    image: airtwin-server-worker:20261206
+    pull_policy: never
+    environment:
+      API_URL: http://api:8080
+      WORKER_SECRET: ${WORKER_SECRET}
+      OPENBLAS_NUM_THREADS: "1"
+      OMP_NUM_THREADS: "1"
+      AIRTWIN_RADIO_ENABLED: "false"
+    depends_on:
+      api:
+        condition: service_started
+    read_only: true
+    tmpfs:
+      - /tmp:size=128m,mode=1777
+    mem_limit: 512m
+    memswap_limit: 768m
+    cpus: 1
+    pids_limit: 64
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    restart: unless-stopped
+    logging: *logging
+  web:
+    image: airtwin-server-web:20261206
+    pull_policy: never
+    ports:
+      - "${WEB_BIND:-127.0.0.1}:${WEB_PORT:-8088}:80"
+    depends_on:
+      api:
+        condition: service_started
+    mem_limit: 64m
+    restart: unless-stopped
+    logging: *logging
+
+volumes:
+  mysql-data:
+  redis-data:
+  artifacts:
+  logs:

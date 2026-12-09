@@ -64,7 +64,7 @@ def main():
             print(json.dumps({"event": "agent_transport_error", "runId": run["id"] if run else None, "type": type(exc).__name__}), flush=True)
         finally:
             with lock:current.clear()
-        stopped.wait(1 if run else 3)
+        stopped.wait(0.3 if run else 0.5)
 
 
 if __name__ == "__main__":

@@ -10,8 +10,10 @@ from urllib.error import HTTPError
 from urllib.parse import urlparse
 from models import resolve
 
-PROMPT_VERSION = "airtwin-agent-v6"
+PROMPT_VERSION = "airtwin-agent-v7"
 PROMPT = Path(__file__).with_name("prompts").joinpath("system-v1.txt").read_text(encoding="utf-8")
+MODEL_CALL_LIMIT = 8
+ELAPSED_LIMIT_MS = 90_000
 
 
 class TransportHTTPError(RuntimeError):
@@ -174,22 +176,37 @@ def explicit_constraints(request):
 
 
 def tool_profile(request,history=None):
-    """Keep unrelated schemas out of the model context; business authorization stays in Java."""
+    """Add routing hints without narrowing the tool catalog."""
     text='\n'.join([request.get('message',''),*request.get('replies',[])])
     if history and re.search(r'改成|改为|调整|重算|再生成',text) and not re.search(r'是什么|什么意思|解释',text):
         kind=history[-1].get('proposalKind')
         if kind=='RADIO_MAP':text+='\n热力图'
         elif kind=='FLEET_PLAN':text+='\n巡检航线'
     management=re.search(r'platform_query|propose_platform_operation|文件|附件|导入|导出|删除|取消|基站|扇区|健康|项目概况|创建项目|修改项目|项目名称|重命名',text,re.I)
-    compute=not management and re.search(r'巡检|航线|航迹|无人机|无线|校验|路径|SINR|热力图|覆盖图|RADIO_MAP|VALIDATE_SCENE|FLEET_PLAN|RSRP|RSRQ',text,re.I)
-    sections=PROMPT.split('下面是计算领域规则；只在对应计算任务适用，平台管理查询无需调用巡检上下文：',1)
-    if compute:
-        if re.search(r'热力图|覆盖图|RADIO_MAP|无线覆盖',text,re.I) and not re.search(r'巡检|航线|航迹',text):
-            names={'get_project_context','publish_proposal','ask_user','get_job_details','get_result_summary','finish_analysis','answer_question'}
-            return 'compute',sections[-1]+'\n当前需求是无线覆盖/热力图：读取当前场景后提出 RADIO_MAP。明确的60m高表示 heightsM=[60]；不得改为巡检、不得要求航线起终点，不读取或继承 sourceJobId 中的历史航线。缺少高度则询问；未指定网格时使用平台默认10米，并在方案中显示。',[t for t in TOOLS if t['function']['name'] in names]
-        return 'compute',sections[-1],[t for t in TOOLS if t['function']['name'] not in ('platform_query','propose_platform_operation')]
-    names={'platform_query','propose_platform_operation','ask_user','finish_analysis','answer_question'}
-    return 'platform',sections[0],[t for t in TOOLS if t['function']['name'] in names]
+    compute=re.search(r'巡检|航线|航迹|无人机|无线|校验|路径|热力图|覆盖|重算|RADIO_MAP|VALIDATE_SCENE|FLEET_PLAN',text,re.I)
+    if management and compute:
+        return 'mixed',PROMPT+'\n可能同时涉及管理和计算。先核实相关数据；如果计算依赖尚未确认的场景修改，先提出修改方案，确认产生新版本后再按新版本计算。',TOOLS
+    if compute and re.search(r'热力图|覆盖图|RADIO_MAP|无线覆盖',text,re.I) and not re.search(r'巡检|航线|航迹',text):
+        return 'compute',PROMPT+'\n如果用户要求计算无线覆盖，读取场景后提出 RADIO_MAP。明确的60m高表示 heightsM=[60]；不要改为航线任务。缺少高度则询问；未指定网格时显示默认10米。',TOOLS
+    return ('compute' if compute else 'platform' if management else 'general'),PROMPT,TOOLS
+
+
+def conceptual_reply(request, content):
+    """Accept a stopped, tool-free conceptual reply only when both sides fit that use."""
+    if not isinstance(content,str) or not content.strip() or len(content.strip())>3500:
+        return None
+    text='\n'.join([request.get('message',''),*request.get('replies',[])])
+    question=re.search(r'是什么|什么意思|什么是|区别|定义|原理|概念|术语|怎么理解|如何理解|解释|介绍|\b(?:what\s+(?:is|are|does)|explain|difference\s+between|define|tell\s+me\s+about)\b',text,re.I)
+    greeting=re.fullmatch(r'\s*(?:你好|您好|hello|hi)[！!。\s]*',text,re.I)
+    platform_request=re.search(r'当前|本项目|我(?:的|们的)|刚才.*(?:结果|文件|任务)|帮我|(?:请|并|然后|同时|接着)\s*(?:先|再)?\s*(?:生成|计算|校验|检查|提交|修改|更新|删除|导入|导出|取消|查看|读取|查询|列出)|重算|改成|改为|\b(?:my|our|this project|current (?:job|scene)|rerun|submit|delete|export|upload|update)\b',text,re.I)
+    claims_execution=re.search(
+        r'已(?:经)?\s*(?:为[你您]|帮[你您])?\s*(?:成功)?\s*(?:更新|修改|删除|创建|导入|导出|提交|计算|生成|校验|检查|读取|查询|验证|执行|完成|保存|取消|下载)'
+        r'|(?:任务|计算|区域校验)\s*(?:已完成|已成功|成功|通过)'
+        r'|\b(?:(?:i|we)\s+(?:have\s+)?|(?:has|have)\s+been\s+|(?:was|were)\s+)(?:updated|deleted|created|submitted|calculated|computed|generated|validated|ran|checked|read|exported|uploaded|executed|finished|completed|saved|cancelled|canceled|downloaded)\b'
+        r'|\b(?:job|simulation|run)\s+(?:has\s+|is\s+)?(?:completed|finished|succeeded|submitted)\b',content,re.I)
+    if (question or greeting) and not platform_request and not claims_execution:
+        return content.strip()
+    return None
 
 
 def run_agent(run, gateway, model, clock=time.monotonic):
@@ -242,64 +259,99 @@ def run_agent(run, gateway, model, clock=time.monotonic):
             "promptTokens":(tokens or {}).get("prompt_tokens",0),"completionTokens":(tokens or {}).get("completion_tokens",0),
             "tokensKnown":tokens is not None if kind=="model_call" else True,"errorCode":error}
 
-    def finish(state, answer=None, proposal=None, error=None, operation=None):
+    def finish(state, answer=None, proposal=None, error=None, operation=None, model_span=None):
         nonlocal pending,active_tool
+        elapsed=base_elapsed+round((clock()-start)*1000)
+        if elapsed>ELAPSED_LIMIT_MS and state!='FAILED':
+            state,answer,proposal,operation,error='FAILED',None,None,None,'Agent execution time budget exceeded'
         ended=span(active_tool["seq"],"tool_call",active_tool["name"],"FAILED" if state=='FAILED' else "SUCCEEDED",(time.perf_counter()-tool_start)*1000,error='EXECUTION_BUDGET' if error else None) if active_tool else None
         pending=None;active_tool=None
         result={"state":state,"proposal":proposal,"operation":operation,"answer":answer,"error":error,
             "telemetry":{"promptVersion":PROMPT_VERSION,"model":getattr(model,"model","test-fixture"),
             "usage":usage,"toolProfile":profile,"modelCalls":model_calls,"toolCalls":tool_calls,
-            "elapsedMs":base_elapsed+round((clock()-start)*1000),"trace":trace,"protocolErrors":protocol_errors}}
-        persist(ended,result)
+            "elapsedMs":elapsed,"trace":trace,"protocolErrors":protocol_errors}}
+        persist(ended or model_span,result)
         return {**result,"leaseToken":run["leaseToken"]}
 
-    for _ in range(18):
-        if base_elapsed+(clock()-start)*1000 > 65000:
+    tool_names={tool['function']['name'] for tool in available_tools}
+    read_only={'get_project_context','get_mission_context','find_compatible_radio_map','get_job_details','get_result_summary','platform_query'}
+    for _ in range(28):
+        if base_elapsed+(clock()-start)*1000 > ELAPSED_LIMIT_MS:
             return finish("FAILED",error="Agent execution time budget exceeded")
         if pending is None:
-            if model_calls>=6:
+            if model_calls>=MODEL_CALL_LIMIT:
                 return finish("FAILED",error="Agent model-call budget exceeded")
             model_calls+=1;span_seq+=1;model_seq=span_seq
             persist(span(model_seq,"model_call","chat_completion"))
             model_start=time.perf_counter()
             try:
-                request_tools=[t for t in available_tools if t['function']['name']=='get_project_context'] if profile=='compute' and context is None else available_tools
-                response=model.complete(messages,tools=request_tools)
+                response=model.complete(messages,tools=available_tools)
             except Exception as exc:
                 code="PROVIDER_HTTP_"+str(exc.status) if isinstance(exc,TransportHTTPError) else "PROVIDER_TRANSPORT"
                 persist(span(model_seq,"model_call","chat_completion","FAILED",(time.perf_counter()-model_start)*1000,error=code))
                 raise
-            tokens={key:max(0,int(response.get("usage",{}).get(key,0))) for key in usage}
-            for key in usage:usage[key]+=tokens[key]
-            message=response["choices"][0]["message"]
-            calls=message.get("tool_calls") or []
-            read_only={'get_project_context','get_mission_context','find_compatible_radio_map','get_job_details','get_result_summary','platform_query'}
-            valid_batch=isinstance(calls,list) and 1<=len(calls)<=4 and all(isinstance(c,dict) and isinstance(c.get('function'),dict) and isinstance(c.get('id'),str) for c in calls)
-            valid_batch=valid_batch and len({c['id'] for c in calls})==len(calls) and (len(calls)==1 or all(c['function'].get('name') in read_only for c in calls))
+            response=response if isinstance(response,dict) else {}
+            reported=response.get('usage')
+            reported=reported if isinstance(reported,dict) else {}
+            tokens={}
+            tokens_known=True
+            for key in usage:
+                try:
+                    value=int(reported[key])
+                except (KeyError,TypeError,ValueError,OverflowError):
+                    value=0;tokens_known=False
+                if not 0<=value<=1_000_000:
+                    tokens_known=False
+                tokens[key]=max(0,value)
+                usage[key]+=tokens[key]
+            settled_tokens=tokens if tokens_known else None
+            model_duration=(time.perf_counter()-model_start)*1000
+            completed=span(model_seq,"model_call","chat_completion","SUCCEEDED",model_duration,settled_tokens)
+            if sum(usage.values())>40000:
+                return finish('FAILED',error='Agent token budget exceeded',model_span=completed)
+            if base_elapsed+(clock()-start)*1000 > ELAPSED_LIMIT_MS:
+                return finish('FAILED',error='Agent execution time budget exceeded',model_span=completed)
+            choices=response.get('choices')
+            choice=choices[0] if isinstance(choices,list) and choices and isinstance(choices[0],dict) else {}
+            message=choice.get('message')
+            message=message if isinstance(message,dict) else {}
+            calls=message.get('tool_calls')
+            reason=choice.get('finish_reason')
+            if (calls is None or calls==[]) and not message.get('function_call') and reason=='stop' and tool_calls==0:
+                answer=conceptual_reply(request,message.get('content'))
+                if answer is not None:
+                    return finish('SUCCEEDED',answer=answer,model_span=completed)
+            well_formed=isinstance(calls,list) and bool(calls) and all(
+                isinstance(c,dict) and isinstance(c.get('id'),str) and bool(c['id']) and
+                isinstance(c.get('function'),dict) and isinstance(c['function'].get('name'),str) and
+                isinstance(c['function'].get('arguments'),str) for c in calls)
+            valid_batch=well_formed and len(calls)<=4 and len({c['id'] for c in calls})==len(calls) and (
+                len(calls)==1 or all(c['function']['name'] in read_only for c in calls))
             if not valid_batch:
-                code='MODEL_NO_TOOL_CALL' if not calls else 'MODEL_UNSAFE_TOOL_BATCH'
-                protocol_errors.append({'code':code,'callCount':len(calls) if isinstance(calls,list) else -1,'finishReason':str(response['choices'][0].get('finish_reason','unknown'))[:32]})
-                messages.append({"role":"user","content":"必须调用已定义的函数工具。可以一次读取多个只读工具；发布方案、询问用户或结束分析每轮仅一个。先读取上下文，再生成方案。"})
-                persist(span(model_seq,"model_call","chat_completion","FAILED",(time.perf_counter()-model_start)*1000,tokens if response.get('usage') else None,code))
+                code='MODEL_UNSAFE_TOOL_BATCH' if well_formed else 'MODEL_NO_TOOL_CALL'
+                finish_reason=reason if reason in ('stop','length','tool_calls','content_filter') else 'unknown'
+                protocol_errors.append({'code':code,'callCount':len(calls) if isinstance(calls,list) else 0 if calls is None else -1,'finishReason':finish_reason})
+                messages.append({"role":"user","content":"必须调用已定义的函数工具。概念问题用 answer_question；需要场景的计算先读取上下文。可批量调用只读工具；发布方案、询问用户或结束分析每轮仅一个。"})
+                persist(span(model_seq,"model_call","chat_completion","FAILED",model_duration,settled_tokens,code))
                 if len(protocol_errors)>=2:
                     return finish('WAITING_INPUT',answer='模型多次未生成有效工具调用，尚未启动计算。请重新发送需求；若参数缺失，我会先询问。错误码：'+code)
                 continue
             messages.append({"role":"assistant","content":message.get("content"),"tool_calls":calls})
             pending=calls[0]
             queued_calls=list(calls[1:])
-            persist(span(model_seq,"model_call","chat_completion","SUCCEEDED",(time.perf_counter()-model_start)*1000,tokens if response.get('usage') else None))
+            persist(completed)
         if sum(usage.values())>40000:
             return finish("FAILED",error="Agent token budget exceeded")
         call=pending;name=call["function"]["name"]
         if active_tool is None:
-            tool_calls+=1;span_seq+=1;active_tool={"seq":span_seq,"name":name}
-            trace.append({"name":name})
+            tool_calls+=1;span_seq+=1;active_tool={"seq":span_seq,"name":name if name in tool_names else 'unknown_tool'}
+            trace.append({"name":active_tool['name']})
         tool_start=time.perf_counter()
-        persist(span(active_tool["seq"],"tool_call",name))
+        persist(span(active_tool["seq"],"tool_call",active_tool['name']))
         try:
             arguments = json.loads(call["function"]["arguments"])
-            if name not in {t['function']['name'] for t in available_tools}:
-                raise ValueError("Tool is outside the selected task profile")
+            if name not in tool_names:
+                raise ValueError("Unknown tool")
             validate_arguments(name, arguments)
             if tool_calls > 12:
                 return finish("FAILED", error="Agent tool budget exceeded")
@@ -367,10 +419,10 @@ def run_agent(run, gateway, model, clock=time.monotonic):
             result = {"error": str(exc)[:700], "retryable": True}
             trace[-1]["error"] = result["error"]
         messages.append({"role":"tool","tool_call_id":call["id"],"content":json.dumps(result,ensure_ascii=False)})
-        ended=span(active_tool["seq"],"tool_call",name,"FAILED" if trace[-1].get("error") else "SUCCEEDED",(time.perf_counter()-tool_start)*1000,error="TOOL_REJECTED" if trace[-1].get("error") else None)
+        ended=span(active_tool["seq"],"tool_call",active_tool['name'],"FAILED" if trace[-1].get("error") else "SUCCEEDED",(time.perf_counter()-tool_start)*1000,error="TOOL_REJECTED" if trace[-1].get("error") else None)
         pending=queued_calls.pop(0) if queued_calls else None;active_tool=None
         persist(ended)
-    return finish("FAILED", error="Agent model-call budget exceeded")
+    return finish("FAILED", error="Agent execution step budget exceeded")
 
 
 def validate_arguments(name, arguments):

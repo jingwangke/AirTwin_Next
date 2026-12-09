@@ -1,0 +1,74 @@
+name: airtwin-cloud-compute
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+services:
+  radio:
+    image: airtwin-cloud-radio:20261206
+    pull_policy: never
+    command: [python, worker.py]
+    environment:
+      API_URL: http://host.docker.internal:18089
+      WORKER_SECRET: ${WORKER_SECRET:?Missing cloud connection credentials}
+      AIRTWIN_RADIO_ENABLED: "true"
+      OPENBLAS_NUM_THREADS: "1"
+      OMP_NUM_THREADS: "1"
+    read_only: true
+    tmpfs:
+      - /tmp:size=256m,mode=1777
+    mem_limit: 4g
+    cpus: 2
+    pids_limit: 128
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    restart: unless-stopped
+    logging: *logging
+  agent:
+    image: airtwin-cloud-agent:20261206
+    pull_policy: never
+    env_file:
+      - path: ./hybrid-models.env
+        format: raw
+    environment:
+      API_URL: http://host.docker.internal:18089
+      AGENT_SECRET: ${AGENT_SECRET:?Missing cloud connection credentials}
+    read_only: true
+    tmpfs:
+      - /tmp:size=32m,mode=1777
+    mem_limit: 512m
+    cpus: 1
+    pids_limit: 32
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    restart: unless-stopped
+    stop_grace_period: 110s
+    logging: *logging
+  prometheus:
+    image: prom/prometheus:v3.13.5
+    pull_policy: never
+    entrypoint: [/bin/sh, -c]
+    command:
+      - |
+        umask 077
+        printf '%s' "$$AGENT_METRICS_SECRET" > /tmp/agent-metrics-key
+        exec /bin/prometheus --config.file=/etc/prometheus/prometheus.yml --storage.tsdb.path=/prometheus --storage.tsdb.retention.time=7d
+    environment:
+      AGENT_METRICS_SECRET: ${AGENT_METRICS_SECRET:?Missing metrics credentials}
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    ports:
+      - "127.0.0.1:19290:9090"
+    tmpfs:
+      - /tmp:size=4m,mode=1777
+    read_only: true
+    mem_limit: 384m
+    cpus: 0.5
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    restart: unless-stopped
+    logging: *logging
+volumes:
+  prometheus-data:

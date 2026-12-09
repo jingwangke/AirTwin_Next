@@ -101,7 +101,7 @@ public class SecurityUtils
     {
         if (!isValidPasswordLength(password))
         {
-            throw new ServiceException("密码至少12个字符，且UTF-8编码不超过72字节");
+            throw new ServiceException("密码不能为空，且UTF-8编码不超过72字节");
         }
         BCryptPasswordEncoder passwordEncoder = new BCryptPasswordEncoder();
         return passwordEncoder.encode(password);

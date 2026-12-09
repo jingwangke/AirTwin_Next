@@ -6,6 +6,16 @@ export interface AgentObservation {
 }
 const status:Record<string,string>={RUNNING:'进行中',SUCCEEDED:'完成',FAILED:'失败',INTERRUPTED:'已中断',CANCELLED:'已取消'};
 const kinds:Record<string,string>={model_call:'模型请求',tool_call:'工具调用',wait_job:'等待计算'};
+const toolLabels:Record<string,string>={platform_query:'查询工作台数据',get_project_context:'读取区域上下文',find_compatible_radio_map:'匹配已有无线图',
+  get_mission_context:'读取航迹任务',plan_inspection:'准备巡检规划',get_job_details:'读取计算参数',get_result_summary:'汇总计算结果',
+  ask_user:'检查所需信息',publish_proposal:'校验计算方案',propose_platform_operation:'校验工作台操作',finish_analysis:'整理分析结论',answer_question:'整理回复'};
+export const AgentProgress=defineComponent((props:{spans:AgentObservation['spans']})=>()=> <ol class="agent-progress" aria-label="实时执行步骤">
+  {props.spans.map(span=><li key={span.trace_id} data-status={span.status}>
+    <span class="agent-progress-mark" aria-hidden="true">{span.status==='SUCCEEDED'?'✓':span.status==='FAILED'?'!':'·'}</span>
+    <span>{span.kind==='model_call'?'分析请求':span.kind==='wait_job'?'等待仿真计算':toolLabels[span.name]??'处理工作台数据'}</span>
+    <small>{status[span.status]??'等待处理'}</small>
+  </li>)}
+</ol>,{name:'AgentProgress',props:['spans']});
 const duration=(ms:number)=>ms<1000?`${ms} ms`:`${(ms/1000).toFixed(2)} s`;
 export const AgentTimeline=defineComponent((props:{value:AgentObservation;attempts?:number;state?:string})=>()=>{
   const data=props.value,usage=data.usage,max=Math.max(1,...data.spans.map(s=>s.duration_ms)),failed=data.spans.filter(s=>s.status==='FAILED').length;

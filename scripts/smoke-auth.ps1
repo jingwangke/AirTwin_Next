@@ -124,8 +124,8 @@ try {
     $gone = Api "/airtwin/projects/$projectId" 'GET' $null $ordinary.token
     Check ($gone.code -eq 404) 'deleted project unavailable'
     $projectId = $null
-    $short = Api '/system/user/resetPwd' 'PUT' @{userId=$id;password='short'} $token
-    Check ($short.code -ne 200) 'short password rejected'
+    $empty = Api '/system/user/resetPwd' 'PUT' @{userId=$id;password=''} $token
+    Check ($empty.code -ne 200) 'empty password rejected'
     $long = Api '/system/user/resetPwd' 'PUT' @{userId=$id;password=('a' * 73)} $token
     Check ($long.code -ne 200) 'password over BCrypt byte limit rejected'
     $unicode = Api '/system/user/resetPwd' 'PUT' @{userId=$id;password=([string][char]0x4e2d * 25)} $token

@@ -23,9 +23,9 @@ function Test-AccountSecurity([string]$Username,[long]$UserId,[string]$Password,
     $revoked=Api '/getInfo' 'GET' $null $fresh.token
     Check ($revoked.code -eq 401) 'reenabling account does not revive old session'
     $fresh=Login $Username $changedPassword
-    $selfPassword=[Guid]::NewGuid().ToString('N')+'Aa1!'
+    $selfPassword=[Guid]::NewGuid().ToString('N').Substring(0, 6)
     $change=Api '/system/user/profile/updatePwd' 'PUT' @{oldPassword=$changedPassword;newPassword=$selfPassword} $fresh.token
-    Check ($change.code -eq 200) 'self-service password change succeeds'
+    Check ($change.code -eq 200) 'self-service password change accepts a nonempty password shorter than 12 characters'
     $revoked=Api '/getInfo' 'GET' $null $fresh.token
     Check ($revoked.code -eq 401) 'self-service password change requires fresh login'
     $fresh=Login $Username $selfPassword

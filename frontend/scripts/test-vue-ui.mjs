@@ -119,10 +119,11 @@ try {
   let stationVersion=0, rejectStationSave=false
   const stationWrites=[], stationRevisions=new Map()
   let operationGrants=['*:*:*']
+  let captchaReads=0,loginRequest
   globalThis.fetch=async(path,request)=>{
     const url=new URL(path,'http://localhost')
-    if(url.pathname.endsWith('/captchaImage'))return respond({captchaEnabled:false})
-    if(url.pathname.endsWith('/login'))return respond({token:'test-token'})
+    if(url.pathname.endsWith('/captchaImage'))return respond({captchaEnabled:true,uuid:`captcha-${++captchaReads}`,img:'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR42mNgAAAAAgABSK+kcQAAAABJRU5ErkJggg=='})
+    if(url.pathname.endsWith('/login')){loginRequest=JSON.parse(request.body);return respond({token:'test-token'})}
     if(url.pathname.endsWith('/airtwin/permissions'))return respond(operationGrants)
     if(url.pathname.endsWith('/job-events'))return new Response('event: heartbeat\ndata: {}\n\n',{headers:{'Content-Type':'text/event-stream'}})
     if(url.pathname.endsWith('/projects'))return respond({rows:[{id:'p',name:'研究项目'}],total:1})
@@ -217,9 +218,25 @@ try {
   app5.provide(ssrContextKey,{modules:new Set()})
   try {
     app5.mount(host)
+    const loginTheme=host.querySelector('.login-portal .theme-toggle')
+    const theme=()=>host.querySelector('.live-theme').dataset.theme
+    assert.equal(theme(),'dark')
+    loginTheme.click();await nextTick();assert.equal(theme(),'light')
+    loginTheme.click();await nextTick();assert.equal(theme(),'dark')
+    const hero=host.querySelector('.login-hero-img')
+    assert.equal(hero.alt,'');assert.equal(hero.getAttribute('aria-hidden'),'true')
+    const captchaRow=await waitFor(()=>host.querySelector('.login-captcha-row'))
+    const refreshCaptcha=captchaRow.querySelector('button[aria-label="刷新验证码"]')
+    assert.equal(refreshCaptcha.title,'点击刷新验证码')
+    assert.ok(refreshCaptcha.querySelector('img[alt="登录验证码"]'))
+    refreshCaptcha.click()
+    await waitFor(()=>captchaReads===2&&!refreshCaptcha.disabled)
+    const captchaInput=captchaRow.querySelector('input')
+    captchaInput.value='11';captchaInput.dispatchEvent(new Event('input',{bubbles:true}))
     const submit=await waitFor(()=>host.querySelector('.live-form .primary:not([disabled])'))
     submit.form.dispatchEvent(new Event('submit',{cancelable:true}))
     const recordButton=await waitFor(()=>host.querySelector('.task-select'))
+    assert.equal(loginRequest.code,'11');assert.equal(loginRequest.uuid,'captcha-2')
     const newCalculation=()=>host.querySelector('.top-work-actions > .primary:not([disabled])')
     const dialog=()=>host.querySelector('.new-calculation-dialog[open]')
     const chooseNewKind=value=>{
@@ -233,6 +250,18 @@ try {
     rightTab('场景数据').click();await nextTick()
     assert.equal(rightTab('场景数据').getAttribute('aria-pressed'),'true')
     assert.match(host.querySelector('.top-context').textContent,/研究项目.*五山校区/)
+    assert.ok(host.querySelector('.flight-actions .theme-toggle'))
+    const steps=()=>[...host.querySelectorAll('.topbar-steps button')]
+    assert.deepEqual(steps().map(button=>button.textContent),['区域建模','基站配置','无线覆盖','航迹规划'])
+    await waitFor(()=>steps()[1].dataset.complete==='true')
+    assert.deepEqual(steps().map(button=>button.dataset.complete),['false','true','true','false'])
+    const toggleContext=host.querySelector('.panel-toggle[aria-controls=workbench-context]')
+    toggleContext.click();await nextTick()
+    assert.equal(host.querySelector('.workspace').dataset.contextExpanded,'false')
+    steps()[0].click();await nextTick()
+    assert.equal(host.querySelector('.workspace').dataset.contextExpanded,'true')
+    assert.equal(rightTab('场景数据').getAttribute('aria-pressed'),'true')
+    assert.equal(writes.length,0)
     assert.ok(host.querySelector('.top-work-actions .export-trigger'))
     assert.ok(host.querySelector('.project-delete'))
     assert.ok(host.querySelector('.record-delete'))
@@ -345,6 +374,9 @@ try {
     assert.equal(host.querySelector('.workbench-task-setup'),null)
     assert.match(host.querySelector('.workbench-summary').textContent,/区域校验.*已完成/)
     assert.equal(host.querySelector('input[aria-label=回放时刻]'),null)
+    host.querySelector('.theme-toggle').click()
+    await nextTick()
+    assert.equal(host.querySelector('.live-theme').dataset.theme,'light')
     host.querySelector('.theme-toggle').click()
     await nextTick()
     assert.equal(host.querySelector('.live-theme').dataset.theme,'dark')
@@ -475,6 +507,7 @@ try {
     queryClient.setQueryData(key,{...fleet,state:'SUCCEEDED',progress:100,result:{radioJobId:planningRadio.id,radioSceneSha256:'planning-snapshot',
       paths:[{uavId:'UAV1',points:[[0,0,20],[25,25,20]],timesSeconds:[0,10]}]}})
     await waitFor(()=>fleetRecord.querySelector('.job-record-state')?.dataset.state==='SUCCEEDED')
+    assert.equal(steps()[3].dataset.complete,'true')
     assert.equal(host.querySelector('.map-panel>.building-scene'),sceneDuringRun)
     assert.equal(host.querySelector('#workbench-context progress'),null)
     assert.equal(fleetRecord.querySelector('.job-record-state').textContent,'已完成')
@@ -1005,7 +1038,7 @@ try {
   assert.equal(layerSelect.options.length,3)
   assert.equal(layerSelect.value,'1')
   assert.match(host.textContent,/有效 \/ 室内网格/)
-  assert.match(host.textContent,/缺样仅补色，不计入统计/)
+  assert.match(host.textContent,/室外缺样1RSS 达标率下限50\.0%/)
   layerSelect.value='2'
   layerSelect.dispatchEvent(new Event('change'))
   await nextTick()

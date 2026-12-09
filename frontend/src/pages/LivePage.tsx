@@ -1,6 +1,5 @@
 import { AppDialog, confirmDialog } from '../components/AppDialog';
-import { DroneCompanion } from '../components/DroneCompanion';
-import { defineComponent, shallowRef, computed, reactive, defineAsyncComponent, Suspense, Teleport, provide, watch, type VNodeChild } from 'vue';
+import { defineComponent, shallowRef, computed, reactive, defineAsyncComponent, Suspense, Teleport, provide, watch, nextTick, type VNodeChild } from 'vue';
 import { liveDarkKey } from '../composables/liveTheme';
 import { watchLifecycle } from '../composables/lifecycle';
 import { useMutation, useQuery, useQueryClient } from "@tanstack/vue-query";
@@ -12,6 +11,7 @@ import type { StationDraftMarker, StationGroundPoint, StationMapAction } from '.
 import { formatJobTime } from '../api/jobTime';
 import { canOperate, operation } from '../api/permissions';
 import { LoginArtwork } from '../components/LoginArtwork';
+import { AirTwinEmblem } from '../components/AirTwinEmblem';
 import { useJobEvents } from '../api/useJobEvents';
 import { FleetContinuation } from '../components/FleetContinuation';
 import { FleetMonitor } from '../components/FleetMonitor';
@@ -20,7 +20,7 @@ import { tracksFrom } from '../api/replay';
 import type { FleetInput } from '../api/fleetContinuation';
 import { JobExport } from '../components/JobExport';
 import { JobOutcome } from '../components/JobOutcome';
-import { RadioResult } from '../components/RadioResult';
+import { RadioResult, type ActiveRadioLayer } from '../components/RadioResult';
 import { RadioMetricLegend, RadioMetricSelect } from '../components/RadioMetricControls';
 import type { RadioMetric } from '../api/radioMetrics';
 import type { RadioOverlayShape } from '../components/RadioOverlay';
@@ -38,11 +38,10 @@ import { RegionImport, type ImportStationMap } from '../components/RegionImport'
 import type { InspectionMission } from '../api/inspectionMission';
 import { NewCalculationDialog, calculationKinds, type CalculationKind } from '../components/NewCalculationDialog';
 import { SavedTaskSetup } from '../components/SavedTaskSetup';
-import { Navigation2, Sparkles, Layers, Map, Plus, RefreshCw, LogOut, Moon, Sun, FolderOpen, Trash2, Square, SlidersHorizontal, ChartNoAxesColumnIncreasing, X } from "lucide-vue-next";
+import { Navigation2, Sparkles, Layers, Map, Plus, RefreshCw, LogOut, Moon, Sun, FolderOpen, Trash2, Square, SlidersHorizontal, ChartNoAxesColumnIncreasing, X, PanelLeft, PanelRight, Check } from "lucide-vue-next";
 import './live.css';
 import './workbench.css';
 import './flightHeader.css';
-const HeaderDrone=defineAsyncComponent(()=>import('../components/DroneModel'));
 const BuildingScene = defineAsyncComponent(() => import('../components/BuildingScene'));
 const AgentPanel = defineAsyncComponent(() => import('../components/AgentPanel').then(module=>module.AgentPanel));
 const CityMapPreview=defineAsyncComponent(()=>import('../components/CityMapPreview').then(module=>module.CityMapPreview));
@@ -55,40 +54,68 @@ const Feedback = defineComponent((props: {
         return props.error ? <p role="alert" class="live-error">{message(props.error)}</p> : null;
     };
 }, { name: "Feedback", props: ["error"], inheritAttrs: false });
+function ThemeToggle({ dark, onToggle }: { dark: boolean; onToggle: () => void }) {
+    const label=dark?'切换浅色主题':'切换深色主题';
+    return <button type="button" class="btn secondary theme-toggle" aria-label={label} title={label} onClick={onToggle}>
+        {dark?<Sun size={16} aria-hidden="true"/>:<Moon size={16} aria-hidden="true"/>}
+    </button>;
+}
 export const LivePage = defineComponent((props: {}, { slots }) => {
     const signedIn = shallowRef(false), setSignedIn = (next: typeof signedIn.value | ((previous: typeof signedIn.value) => typeof signedIn.value)) => { signedIn.value = typeof next === "function" ? (next as (previous: typeof signedIn.value) => typeof signedIn.value)(signedIn.value) : next; };
-    const dark = shallowRef(false), setDark = (next: typeof dark.value | ((previous: typeof dark.value) => typeof dark.value)) => { dark.value = typeof next === "function" ? (next as (previous: typeof dark.value) => typeof dark.value)(dark.value) : next; };
+    const dark = shallowRef(true);
+    const toggleTheme=()=>{dark.value=!dark.value;};
     provide(liveDarkKey,dark);
     const cache = useQueryClient();
     watchLifecycle(() => { const end = () => { setSignedIn(false); cache.clear(); }; window.addEventListener('airtwin-signout', end); return () => window.removeEventListener('airtwin-signout', end); }, () => [cache]);
     return () => {
-        return <div class="live-theme" data-theme={dark.value ? 'dark' : 'light'}><AppDialog /><button class="theme-toggle" aria-label={dark.value ? '切换浅色主题' : '切换深色主题'} onClick={async () => setDark(!dark.value)}>{dark.value ? <Sun size={16}/> : <Moon size={16}/>}</button>{signedIn.value ? <LiveWorkspace /> : <Login onLogin={() => setSignedIn(true)}/>}</div>;
+        return <div class="live-theme" data-theme={dark.value?'dark':'light'}><AppDialog />
+            {signedIn.value?<LiveWorkspace dark={dark.value} onToggleTheme={toggleTheme}/>
+                :<Login dark={dark.value} onToggleTheme={toggleTheme} onLogin={()=>setSignedIn(true)}/>}
+        </div>;
     };
 }, { name: "LivePage", props: [], inheritAttrs: false });
 const Login = defineComponent((props: {
     onLogin: () => void;
+    dark: boolean;
+    onToggleTheme: () => void;
 }, { slots }) => {
     const username = shallowRef(''), setUsername = (next: typeof username.value | ((previous: typeof username.value) => typeof username.value)) => { username.value = typeof next === "function" ? (next as (previous: typeof username.value) => typeof username.value)(username.value) : next; }, password = shallowRef(''), setPassword = (next: typeof password.value | ((previous: typeof password.value) => typeof password.value)) => { password.value = typeof next === "function" ? (next as (previous: typeof password.value) => typeof password.value)(password.value) : next; }, code = shallowRef(''), setCode = (next: typeof code.value | ((previous: typeof code.value) => typeof code.value)) => { code.value = typeof next === "function" ? (next as (previous: typeof code.value) => typeof code.value)(code.value) : next; };
     const captcha = reactive(useQuery(computed(() => ({ queryKey: ['live-captcha'], queryFn: ({ signal }: {
             signal: AbortSignal;
         }) => spring<Captcha>('/captchaImage', { signal }), retry: false, staleTime: 0 }))));
     const submit = reactive(useMutation({ mutationFn: () => login(username.value, password.value, code.value, captcha.data?.uuid ?? ''), onSuccess: () => { setPassword(''); props.onLogin(); }, onError: () => { setCode(''); void captcha.refetch(); } }));
-    return () => {
-        return <main class="page-state live-login login-portal"><LoginArtwork /><div class="login-form-wrap"><form class="state-card live-form" onSubmit={(e: any) => {
-                e.preventDefault();
-                if (!submit.isPending)
-                    submit.mutate();
+    return () => <main class="page-state live-login login-portal">
+        <LoginArtwork/>
+        <div class="login-form-wrap">
+            <ThemeToggle dark={props.dark} onToggle={props.onToggleTheme}/>
+            <form class="state-card live-form" onSubmit={(event:Event)=>{
+                event.preventDefault();
+                if(!submit.isPending)submit.mutate();
             }}>
-    <div class="login-mark"><Layers size={26}/><span>AirTwin</span></div><div class="eyebrow">低空数字孪生系统</div><h1>登录工作空间</h1><p>管理区域数据，计算无线覆盖与飞行航线。</p>
-    <label>账号<input autocomplete="username" required value={username.value} onInput={(e: any) => setUsername(e.target.value)}/></label>
-    <label>密码<input type="password" autocomplete="current-password" required value={password.value} onInput={(e: any) => setPassword(e.target.value)}/></label>
-    {captcha.data?.captchaEnabled && <><button type="button" aria-label="刷新验证码" onClick={async () => void captcha.refetch()} disabled={captcha.isFetching}><img alt="登录验证码" src={`data:image/png;base64,${captcha.data.img}`}/></button><label>验证码<input required autocomplete="off" value={code.value} onInput={(e: any) => setCode(e.target.value)}/></label></>}
-    <Feedback error={captcha.error || submit.error}/><button class="btn primary" disabled={!captcha.data || captcha.isFetching || submit.isPending}>{submit.isPending ? '正在登录…' : '登录'}</button>
-    {captcha.isError && <button type="button" onClick={async () => void captcha.refetch()}>重试连接</button>}
-  </form></div></main>;
-    };
-}, { name: "Login", props: ["onLogin"], inheritAttrs: false });
-const LiveWorkspace = defineComponent((props: {}, { slots }) => {
+                <header class="login-form-heading">
+                    <div class="login-mark"><AirTwinEmblem/><span>AirTwin</span></div>
+                    <h1>登录工作空间</h1>
+                    <p>管理区域数据，计算无线覆盖与飞行航线。</p>
+                </header>
+                <div class="login-fields">
+                    <label>账号<input autocomplete="username" required value={username.value} onInput={(event:Event)=>setUsername((event.target as HTMLInputElement).value)}/></label>
+                    <label>密码<input type="password" autocomplete="current-password" required value={password.value} onInput={(event:Event)=>setPassword((event.target as HTMLInputElement).value)}/></label>
+                    {captcha.data?.captchaEnabled&&<div class="login-captcha-row">
+                        <label>验证码<input required autocomplete="off" value={code.value} onInput={(event:Event)=>setCode((event.target as HTMLInputElement).value)}/></label>
+                        <button type="button" class="login-captcha-refresh" aria-label="刷新验证码" title="点击刷新验证码"
+                            onClick={()=>void captcha.refetch()} disabled={captcha.isFetching}>
+                            <img alt="登录验证码" src={`data:image/png;base64,${captcha.data.img}`}/>
+                        </button>
+                    </div>}
+                </div>
+                <Feedback error={captcha.error || submit.error}/>
+                <button class="btn primary" disabled={!captcha.data || captcha.isFetching || submit.isPending}>{submit.isPending ? '正在登录…' : '登录'}</button>
+                {captcha.isError&&<button type="button" class="btn secondary" onClick={()=>void captcha.refetch()}>重试连接</button>}
+            </form>
+        </div>
+    </main>;
+}, { name: "Login", props: ["onLogin", "dark", "onToggleTheme"], inheritAttrs: false });
+const LiveWorkspace = defineComponent((props: {dark:boolean;onToggleTheme:()=>void}, { slots }) => {
     const cache = useQueryClient();
     const grants = reactive(useQuery({queryKey:['live-operation-permissions'],queryFn:({signal})=>spring<string[]>('/airtwin/permissions',{signal}),retry:false}));
     const project = shallowRef(''), setProject = (next: typeof project.value | ((previous: typeof project.value) => typeof project.value)) => { project.value = typeof next === "function" ? (next as (previous: typeof project.value) => typeof project.value)(project.value) : next; }, name = shallowRef(''), setName = (next: typeof name.value | ((previous: typeof name.value) => typeof name.value)) => { name.value = typeof next === "function" ? (next as (previous: typeof name.value) => typeof name.value)(name.value) : next; };
@@ -132,15 +159,21 @@ const LiveWorkspace = defineComponent((props: {}, { slots }) => {
             }}><label>项目名称<input autofocus required maxlength={100} value={name.value} onInput={(e: any) => setName(e.target.value)} placeholder="例如：五山校区研究"/></label><Feedback error={create.error}/><div class="live-actions"><button class="btn primary" disabled={create.isPending || !name.value.trim()}>{create.isPending ? '创建中…' : '创建并进入'}</button><button type="button" disabled={create.isPending} onClick={async () => setCreating(false)}>取消</button></div></form>}</section>);
     return () => {
         return <div class="app-shell live-shell">
-    <header class="topbar flight-header"><div class="brand"><span class="header-drone-model" aria-hidden="true"><HeaderDrone active animated={false}/></span><div class="flight-brand-copy"><b class="brand-name">AirTwin</b><span class="brand-caption">无人机 · 低空数字孪生</span></div></div>
-      <svg class="header-flightpath" viewBox="0 0 900 72" preserveAspectRatio="none" aria-hidden="true"><path d="M0 54h150l42-32h220l58 26h245l45-28h140"/><circle cx="192" cy="22" r="4"/><circle cx="470" cy="48" r="4"/><circle cx="760" cy="20" r="4"/></svg>
-      <div id="workbench-header" class="workbench-header">{!project.value&&<span class="top-status">{projects.isPending?'正在加载项目…':'未选择项目'}</span>}</div>
-      <button class="btn secondary" aria-label="退出登录" disabled={signout.isPending} onClick={async () => signout.mutate()}><LogOut size={15}/><span>退出</span></button></header>
+    <header class="topbar flight-header">
+      <div class="flight-identity"><div class="brand"><AirTwinEmblem/><b class="brand-name">AirTwin</b></div><div id="workbench-header" class="workbench-header"/></div>
+      <div id="workbench-steps" class="flight-steps"/>
+      <div class="flight-actions">
+        {!project.value&&<span class="top-status">{projects.isPending?'正在加载项目…':'未选择项目'}</span>}
+        <div id="workbench-actions" class="top-work-actions"/>
+        <ThemeToggle dark={props.dark} onToggle={props.onToggleTheme}/>
+        <button type="button" class="btn secondary signout-trigger" aria-label="退出登录" title="退出登录" disabled={signout.isPending} onClick={()=>signout.mutate()}><LogOut size={15} aria-hidden="true"/><span>退出</span></button>
+      </div>
+    </header>
     {project.value ? <ProjectWorkbench key={project.value} project={project.value} projectName={projects.data?.rows.find(p=>p.id===project.value)?.name ?? '项目'} onSelectProject={(id:string)=>setProject(id)} ownerId={projects.data?.rows.find(p=>p.id===project.value)?.owner_id} projectControls={projectControls.value} grants={grants.isError?undefined:grants.data}/> : <div class="workspace"><aside class="sidebar live-scroll">{projectControls.value}<div class="side-section">项目资源</div><p>项目创建后，可导入区域并查看计算记录。</p></aside><main class="center"><header class="canvas-toolbar"><Map size={16}/> 区域工作空间</header><section class="map-panel"><div class="map-placeholder"><FolderOpen size={28}/><h2>{projects.isPending ? '正在加载工作台' : projects.isError ? '项目列表暂时不可用' : '工作台已就绪'}</h2><p>{projects.isPending ? '正在读取已有项目。' : projects.isError ? '请在左侧重试加载项目。' : '从左侧新建项目，再导入建筑和基站。'}</p></div></section></main><aside class="inspector live-scroll"><h3>场景数据</h3><p>创建项目后，即可导入仿真区域、计算无线覆盖和规划航线。</p></aside></div>}
     <footer class="statusbar"><span>AirTwin 仿真平台</span><span>仿真结果仅供研究分析，不作为飞行放行依据。</span><Feedback error={signout.error}/></footer>
   </div>;
     };
-}, { name: "LiveWorkspace", props: [], inheritAttrs: false });
+}, { name: "LiveWorkspace", props: ["dark", "onToggleTheme"], inheritAttrs: false });
 async function loadScenes(root:string,signal:AbortSignal):Promise<Page<Scene>> {
     const rows:Scene[]=[];
     for(let page=1;;page++){
@@ -163,15 +196,21 @@ const ProjectWorkbench = defineComponent((props: {
     const canDeleteRecord=computed(()=>canOperate(props.grants,operation.deleteRecord));
     const contextSection=shallowRef<'scene'|'setup'|'summary'>('scene');
     const agentOpen=shallowRef(false);
+    const agentMounted=shallowRef(false),agentTrigger=shallowRef<HTMLButtonElement|null>(null);
+    function closeAgent(){agentOpen.value=false;void nextTick(()=>agentTrigger.value?.focus());}
+    function toggleAgent(){if(agentOpen.value){closeAgent();return;}agentMounted.value=true;agentOpen.value=true;}
     const newCalculation=shallowRef<{scene:string;version:number;name:string;kind:CalculationKind|'';importing:boolean;origin?:Job}|null>(null);
     const missionPreview=shallowRef<InspectionMission|null>(null);
     const lastViewedJobId=shallowRef('');
     const drawer=shallowRef<'none'|'resources'|'context'>('none');
+    const resourcesExpanded=shallowRef(true), contextExpanded=shallowRef(true);
     const recordsOpen=shallowRef(true);
     const recordKind=shallowRef(''),recordState=shallowRef(''),recordPage=shallowRef(1),recordPageSize=12;
     const regionSection=shallowRef<'overview'|'files'>('overview');
     const stationSaved=shallowRef<number>(), stationReloadError=shallowRef<unknown>();
     const pickingStation=shallowRef(false),stationMapAction=shallowRef<StationMapAction|null>(null);
+    const selectedStationId=shallowRef('');
+    const displayedRadioLayer=shallowRef<{jobId:string;layer:ActiveRadioLayer|undefined}>();
     const stationDraftMarkers=shallowRef<StationDraftMarker[]>([]);
     const view = shallowRef<'scene' | 'result'>('scene'), setView = (next: typeof view.value | ((previous: typeof view.value) => typeof view.value)) => { view.value = typeof next === "function" ? (next as (previous: typeof view.value) => typeof view.value)(view.value) : next; };
     const quickTarget = shallowRef<{
@@ -205,6 +244,7 @@ const ProjectWorkbench = defineComponent((props: {
         pinnedVersion.value=undefined;setJobId('');setQuickTarget(null);setView('scene');
         contextSection.value='scene';closeNewCalculation();setImportOpen(false);setSceneJson('');
         stationSaved.value=undefined;stationReloadError.value=undefined;
+        selectedStationId.value='';
         resetStationMap();
     }
     function currentRegion(id:string) {
@@ -315,6 +355,10 @@ const ProjectWorkbench = defineComponent((props: {
         showSceneSection();
         stationMapAction.value=action;
     }
+    function trackStation(id:string,selected=true){
+        if(selected)selectedStationId.value=id;
+        else if(selectedStationId.value===id)selectedStationId.value='';
+    }
     function updateSceneCache(project:string, saved:SceneSnapshot) {
         cache.setQueryData(['live-scene',project,saved.id,saved.version],saved);
         cache.setQueryData<Page<Scene>>(['live-scenes',project],list=>list&&({
@@ -350,6 +394,23 @@ const ProjectWorkbench = defineComponent((props: {
         }) => spring<Job>(`${root.value}/jobs/${encodeURIComponent(jobId.value)}/result`, { signal }), retry: false, refetchInterval: (q: {state:{error:unknown;data?:Job}}) => q.state.error || (!eventsConnected.value && q.state.data && active(q.state.data.state)) ? 15000 : false, refetchIntervalInBackground: false }))));
     const selectedDetail=computed(()=>jobId.value&&detail.data?.id===jobId.value?detail.data:undefined);
     const selectedJob=computed(()=>selectedDetail.value??jobs.data?.rows.find(j=>j.id===jobId.value));
+    const successfulSceneRuns=computed(()=>records.value.flatMap(record=>record.runs).filter(run=>
+        run.scene_id===scene.value&&run.scene_version===version.value&&run.state==='SUCCEEDED'));
+    function jumpToScene(target: 'region'|'stations') {
+        regionSection.value='overview';
+        contextExpanded.value=true;
+        showSceneSection();
+        void nextTick(()=>{
+            if(target==='stations')document.getElementById('region-stations')?.scrollIntoView({block:'nearest'});
+            else document.getElementById('workbench-context')?.scrollTo({top:0});
+        });
+    }
+    function jumpToResult(run?:Job) {
+        if(!run)return;
+        if(run.id!==jobId.value)openJob(run);
+        contextExpanded.value=true;
+        showSummarySection();
+    }
     const selectedRecord=computed(()=>selectedJob.value?records.value.find(r=>r.id===recordIdOf(selectedJob.value!)):undefined);
     function selectRun(id:string) {
         const run=selectedRecord.value?.runs.find(j=>j.id===id);
@@ -468,6 +529,12 @@ const ProjectWorkbench = defineComponent((props: {
             :<span role="status">此高度没有有效无线样本。</span>}
           </>}
       </section>;
+    const renderFleetViewSwitch=()=> <div class="view-switch" role="group" aria-label="结果视图切换">
+        <button type="button" aria-pressed={view.value==='scene'} onClick={()=>setView('scene')}>三维回放</button>
+        <button type="button" aria-pressed={view.value==='result'} onClick={()=>setView('result')}>二维轨迹</button>
+        {fleetScene.value&&<button type="button" aria-pressed={heatmapOpen.value} aria-controls={heatmapOpen.value?'fleet-radio-layer':undefined}
+          onClick={()=>{showFleetHeatmap.value=!showFleetHeatmap.value;}}><Layers size={14} aria-hidden="true"/>热力图</button>}
+      </div>;
     const refresh = () => { void cache.invalidateQueries({ queryKey: ['live-jobs', props.project] }); void cache.invalidateQueries({ queryKey: ['live-job', props.project, jobId.value] }); };
     function showCalculation(job:Job,height?:number) {
         cache.setQueryData<Page<Job>>(['live-jobs',props.project],previous=>{
@@ -522,6 +589,13 @@ const ProjectWorkbench = defineComponent((props: {
         const job=selectedJob.value;
         // Keep the same scene mounted while the task is active or its detail is loading.
         const outcome=mode.value==='result'&&!fleetScene.value&&selectedDetail.value&&!active(selectedDetail.value.state)?selectedDetail.value:undefined;
+        const fleetSceneHud=fleetScene.value&&!!snapshot.data;
+        const stationId=snapshot.data?.document.baseStations.some(station=>station.id===selectedStationId.value)?selectedStationId.value:undefined;
+        const fleetLayer=fleetOverlay.value;
+        const activeRadioLayer=outcome?.kind==='RADIO_MAP'&&outcome.state==='SUCCEEDED'&&outcome.id===displayedRadioLayer.value?.jobId?displayedRadioLayer.value.layer
+            :fleetLayer?{activeHeightM:fleetLayer.value.layers[0].heightM,activeMetric:fleetLayer.metric}:undefined;
+        const uiContext={...activeRadioLayer,...(stationId?{selectedStationId:stationId}:{}),
+            ...(focusedAircraft.value?{focusedUavId:focusedAircraft.value}:{})};
         const draft=newCalculation.value;
         const sceneMission=mode.value==='result'?savedMission.value:draft&&draft.scene===scene.value&&draft.version===version.value?missionPreview.value:null;
         const status=job ? job.stage==='PREPARING_RADIO'&&active(job.state)
@@ -542,23 +616,47 @@ const ProjectWorkbench = defineComponent((props: {
           :!snapshot.data?'正在读取场景与建筑底图…':!snapshot.data.document.buildingAssetId?'此区域未关联建筑文件，仅显示热力图。'
           :footprints.isError?`建筑底图未加载：${message(footprints.error)}`:footprints.isPending?'正在加载建筑底图…':undefined;
         const resultDocument=snapshot.data?.version===version.value?snapshot.data?.document:undefined;
-        return <div class="workspace" data-mode={mode.value} data-drawer={drawer.value}>
+        const radioRun=successfulSceneRuns.value.find(run=>run.kind==='RADIO_MAP');
+        const fleetRun=successfulSceneRuns.value.find(run=>run.kind==='FLEET_PLAN');
+        const steps=[
+            {label:'区域建模',done:!!resultDocument?.buildingAssetId,disabled:false,jump:()=>jumpToScene('region')},
+            {label:'基站配置',done:!!resultDocument?.baseStations.length,disabled:!scene.value,jump:()=>jumpToScene('stations')},
+            {label:'无线覆盖',done:!!radioRun,disabled:!radioRun,jump:()=>jumpToResult(radioRun)},
+            {label:'航迹规划',done:!!fleetRun,disabled:!fleetRun,jump:()=>jumpToResult(fleetRun)},
+        ];
+        return <div class="workspace" data-mode={mode.value} data-drawer={drawer.value}
+            data-resources-expanded={resourcesExpanded.value} data-context-expanded={contextExpanded.value}>
     <Teleport to="#workbench-header">
       <nav class="top-context" aria-label="项目、区域与任务">
         <span title={props.projectName}>{props.projectName}</span><span aria-hidden="true">›</span>
         <span title={selected.value?.name}>{selected.value?.name ?? '区域'}{version.value ? ' · v'+version.value : ''}</span><span aria-hidden="true">›</span>
         <span>{job ? taskNames[job.kind] ?? job.kind : '浏览'}</span>
       </nav>
+    </Teleport>
+    <Teleport to="#workbench-steps">
+      <nav class="topbar-steps" aria-label="区域计算流程">
+        {steps.map(step=><button type="button" key={step.label} data-complete={step.done} disabled={step.disabled}
+            aria-label={`${step.label} · ${step.done?'已完成':'未完成'}`} onClick={step.jump}>
+            <span class="topbar-step-mark" aria-hidden="true">{step.done&&<Check size={10}/>}</span>{step.label}
+        </button>)}
+      </nav>
+    </Teleport>
+    <Teleport to="#workbench-actions">
       <span class="top-status" data-state={job?.state} role="status" title={status}>{status}</span>
-      <div class="top-work-actions">
-        <button type="button" class="btn secondary" aria-haspopup="dialog" onClick={()=>agentOpen.value=true}><Sparkles size={15} aria-hidden="true"/>AI 助手</button>
+        <button type="button" class="btn secondary panel-toggle" aria-controls="workbench-resources" aria-expanded={resourcesExpanded.value}
+            aria-label={resourcesExpanded.value?'收起左栏':'展开左栏'} title={resourcesExpanded.value?'收起左栏':'展开左栏'} onClick={()=>{resourcesExpanded.value=!resourcesExpanded.value;}}><PanelLeft size={15} aria-hidden="true"/></button>
+        <button type="button" class="btn secondary panel-toggle" aria-controls="workbench-context" aria-expanded={contextExpanded.value}
+            aria-label={contextExpanded.value?'收起右栏':'展开右栏'} title={contextExpanded.value?'收起右栏':'展开右栏'} onClick={()=>{contextExpanded.value=!contextExpanded.value;}}><PanelRight size={15} aria-hidden="true"/></button>
         <button type="button" class="btn secondary resource-trigger" aria-controls="workbench-resources" aria-expanded={drawer.value==='resources'} onClick={()=>toggleDrawer('resources')}>资源</button>
         <button type="button" class="btn secondary context-trigger" aria-controls="workbench-context" aria-expanded={drawer.value==='context'} onClick={()=>toggleDrawer('context')}>{contextSection.value==='summary'?'摘要':contextSection.value==='setup'?'配置':'场景'}</button>
+        <button ref={agentTrigger} type="button" class="btn secondary ai-trigger" aria-expanded={agentOpen.value} aria-controls={agentMounted.value?'workbench-copilot':undefined} onClick={toggleAgent}><Sparkles size={15} aria-hidden="true"/>AI 副驾驶</button>
         {canSubmit.value&&<button type="button" class="btn primary" aria-haspopup="dialog" onClick={openNewCalculation}><Navigation2 size={16} aria-hidden="true"/>新建计算</button>}
         {canExport.value&&<JobExport job={mode.value==='result'?detail.data:undefined} project={props.project}/>}
-      </div>
     </Teleport>
-    {agentOpen.value&&<AgentPanel project={props.project} scene={scene.value} version={version.value} sourceJob={selectedJob.value} canSubmit={canSubmit.value} onOpenProject={props.onSelectProject} onOpenScene={(id:string)=>currentRegion(id)} onClose={()=>agentOpen.value=false} onOpenJob={j=>{refresh();openJob(j);}}/>}
+    {agentMounted.value&&<AgentPanel open={agentOpen.value} project={props.project} scene={scene.value} version={version.value} sourceJob={selectedJob.value}
+      sceneName={selected.value?`${selected.value.name}${version.value!==undefined?` v${version.value}`:''}`:undefined}
+      focusedAircraft={focusedAircraft.value} selectedStationId={stationId} uiContext={uiContext}
+      canSubmit={canSubmit.value} onOpenProject={props.onSelectProject} onOpenScene={currentRegion} onClose={closeAgent} onOpenJob={j=>{refresh();openJob(j);}}/>}
     <aside id="workbench-resources" class="sidebar live-scroll">{props.projectControls}<div class="side-head"><b>项目资源</b><button aria-label="刷新区域与任务" onClick={async () => { void scenes.refetch(); refresh(); }}><RefreshCw size={14}/></button></div>
       {mode.value==='result'?<div class="record-region" aria-label="本条计算的仿真区域"><strong>{selected.value?.name??'读取区域…'}</strong><small>场景版本 v{version.value??'—'}</small></div>
         :<label>浏览区域<select aria-label="仿真区域" value={scene.value} onChange={(e:Event)=>currentRegion((e.target as HTMLSelectElement).value)}><option value="">选择浏览区域</option>{scenes.data?.rows.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label>}
@@ -595,12 +693,7 @@ const ProjectWorkbench = defineComponent((props: {
     <main class={['center','drone-stage',fleetScene.value&&'center--fleet']}>
       {mode.value==='result'&&<div class="canvas-actions">
         <button type="button" class="btn secondary canvas-scene-fallback" onClick={()=>currentRegion(scene.value)}>场景</button>
-        {mode.value==='result'&&<div class="view-switch" role="group" aria-label="结果视图切换">
-          {fleetJob.value&&<><button type="button" aria-pressed={view.value==='scene'} onClick={()=>setView('scene')}>三维回放</button>
-          <button type="button" aria-pressed={view.value==='result'} onClick={()=>setView('result')}>二维轨迹</button>
-          {fleetScene.value&&<button type="button" aria-pressed={heatmapOpen.value} aria-controls={heatmapOpen.value?'fleet-radio-layer':undefined}
-            onClick={()=>{showFleetHeatmap.value=!showFleetHeatmap.value;}}><Layers size={14} aria-hidden="true"/>热力图</button>}</>}
-        </div>}
+        {fleetJob.value&&!fleetSceneHud&&renderFleetViewSwitch()}
       </div>}
       <section class={['map-panel',outcome&&'map-panel--results']}>
         {cityOverview.value
@@ -612,7 +705,7 @@ const ProjectWorkbench = defineComponent((props: {
           : outcome
           ? outcome.state==='SUCCEEDED'&&outcome.kind==='RADIO_MAP'
               ? <RadioResult key={jobId.value} project={props.project} value={result.value} version={version.value} document={resultDocument}
-                  onBrowseScene={()=>currentRegion(scene.value)}
+                  onBrowseScene={()=>currentRegion(scene.value)} onStationFocus={trackStation} onLayerSelection={layer=>{displayedRadioLayer.value={jobId:outcome.id,layer};}}
                   initialHeight={quickTarget.value?.id===jobId.value?quickTarget.value?.height:undefined}
                   buildings={resultDocument?footprints.data?.buildings:undefined} buildingStatus={buildingStatus} controlsTarget="#result-layer-controls"/>
               : <JobOutcome key={jobId.value} job={outcome} value={result.value} focusedId={focusedAircraft.value} onFocus={focusAircraft} onReplayTime={updateReplayTime}
@@ -627,15 +720,15 @@ const ProjectWorkbench = defineComponent((props: {
               onStationPlace={point=>openStationOnMap({kind:'add',point})}
               onStationCancel={()=>{pickingStation.value=false;}}
               onStationSelect={stationMapEditable.value?id=>openStationOnMap({kind:'select',id}):undefined}
+              onStationFocus={trackStation}
               stationDrafts={stationMapEditable.value?stationDraftMarkers.value:undefined}
               mission={sceneMission} radioOverlay={fleetOverlay.value} flightFraming={fleetFraming.value}
-              v-slots={heatmapOpen.value?{tools:renderFleetTools}:undefined}
+              v-slots={fleetSceneHud?{tools:()=>[renderFleetViewSwitch(),heatmapOpen.value&&renderFleetTools()]}:undefined}
               fleetResult={fleetScene.value?fleetJob.value?.result:undefined} focusedAircraft={fleetScene.value?focusedAircraft.value:undefined}
               onReplayTime={fleetScene.value?updateReplayTime:undefined} onReplan={canReplan.value?openReplan:undefined}/></Suspense>
           : <div class="map-placeholder"><Map size={24} strokeWidth={1.5} class="empty-map-icon"/><h2>{scene.value?'区域地图尚不可用':'尚未选择仿真区域'}</h2>
               {(!scene.value||canSubmit.value)&&<button class="btn secondary" onClick={openNewCalculation}>{scene.value?'新建计算':'选择区域 / 新建计算'}</button>}</div>}
       </section>
-      <DroneCompanion assistantOpen={agentOpen.value} onOpen={()=>agentOpen.value=true}/>
     </main>
     <aside id="workbench-context" class="inspector live-scroll" key={mode.value}>
       <header class="context-heading context-navigation">
@@ -719,6 +812,7 @@ const ProjectWorkbench = defineComponent((props: {
         {selected.value&&snapshot.data&&<RegionSummary key={`${scene.value}:${snapshot.data.version}`} project={props.project}
             snapshot={snapshot.data} currentVersion={latestSceneVersion.value} onSaved={onStationSaved}
             mapEditable={stationMapEditable.value} mapAction={stationMapAction.value} pickingStation={pickingStation.value}
+            onStationFocus={trackStation}
             onPickStation={active=>{pickingStation.value=active&&stationMapEditable.value;}}
             onDraftMarkers={markers=>{stationDraftMarkers.value=stationMapEditable.value?markers:[];}}
             onOpenCurrent={()=>void reloadCurrentScene()} onReload={()=>void reloadCurrentScene()}/>}

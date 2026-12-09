@@ -20,8 +20,9 @@ export function renderMapLabels(labels:Iterable<MapLabel>,camera:Camera,width:nu
     const aircraft=label.priority===3
     const textWidth=[...text].reduce((sum,char)=>sum+(char.charCodeAt(0)>255?15:aircraft?10:9),0)
     visible.push(label)
+    const station=element.classList.contains('station-label')
     anchors.push({x:(point.x*.5+.5)*width,y:(-.5*point.y+.5)*height-label.offsetY,
-      width:textWidth+14,height:aircraft?25:23,priority:label.priority})
+      width:textWidth+(station?24:14),height:aircraft?25:23,priority:label.priority})
   }
   const positions=placeMapLabels(anchors,width,height)
   visible.forEach(({element},i)=>{

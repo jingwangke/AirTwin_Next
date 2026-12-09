@@ -103,10 +103,10 @@ export function createCampusBackdrop(span: number) {
         `);
     };
     function setTheme(dark: boolean) {
-        uniforms.sky.value.setHex(dark ? 0x162638 : 0x82a2bd);
-        uniforms.horizon.value.setHex(dark ? 0x455661 : 0xaebfc8);
-        uniforms.ground.value.setHex(dark ? 0x343d40 : 0xb1bdb9);
-        buildings.color.setHex(dark ? 0x728790 : 0xaab6bd);
+        uniforms.sky.value.setHex(dark ? 0x0b1324 : 0xb8cde0);
+        uniforms.horizon.value.setHex(dark ? 0x162238 : 0xdce6f0);
+        uniforms.ground.value.setHex(dark ? 0x0f172a : 0xcbd5e1);
+        buildings.color.setHex(dark ? 0x334155 : 0xd5dfe8);
     }
     setTheme(false);
     return {
@@ -119,6 +119,36 @@ export function createCampusBackdrop(span: number) {
             uniforms.halfFrustum.value.set(half * camera.aspect, half);
         },
         dispose() { geometry.dispose(); material.dispose(); buildings.dispose(); },
+    };
+}
+
+/** Simulation-local ENU coordinates in metres. City previews skip this layer. */
+export function createCampusGroundGrid(width: number, length: number) {
+    const major: number[] = [], minor: number[] = [];
+    const z = .05;
+    for (let x = 0; x <= width; x += 100)
+        (x % 500 === 0 ? major : minor).push(x, 0, z, x, length, z);
+    for (let y = 0; y <= length; y += 100)
+        (y % 500 === 0 ? major : minor).push(0, y, z, width, y, z);
+    const root = new THREE.Group();
+    root.name = 'enu-ground-grid';
+    const lines = [minor, major].map((positions, i) => {
+        const geometry = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+        const material = new THREE.LineBasicMaterial({transparent:true,depthWrite:false,toneMapped:false,opacity:i ? .42 : .22});
+        const line = new THREE.LineSegments(geometry, material);
+        line.renderOrder = -4;
+        root.add(line);
+        return line;
+    });
+    return {
+        root,
+        setTheme(dark: boolean) {
+            lines[0].material.color.setHex(dark ? 0x64748b : 0x475569);
+            lines[1].material.color.setHex(dark ? 0x38bdf8 : 0x0284c7);
+        },
+        dispose() {
+            lines.forEach(({geometry,material})=>{geometry.dispose();material.dispose();});
+        },
     };
 }
 

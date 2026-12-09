@@ -1,7 +1,6 @@
-.airtwin-drone{position:fixed;right:24px;bottom:48px;width:216px;z-index:80;user-select:none;-webkit-user-select:none;isolation:isolate;}
+.airtwin-drone{position:fixed;right:24px;top:16px;width:216px;z-index:80;user-select:none;-webkit-user-select:none;isolation:isolate;}
 .airtwin-drone[hidden]{display:none;}
-.drone-launch{position:relative;display:flex;flex-direction:column;align-items:center;width:100%;padding:0;border:0!important;background:none!important;touch-action:none;cursor:grab;filter:drop-shadow(0 7px 8px #0d394024);}
-.drone-launch:active,.is-dragging .drone-launch{cursor:grabbing;}
+.drone-launch{position:relative;display:flex;flex-direction:column;align-items:center;width:100%;padding:0;border:0!important;background:none!important;cursor:pointer;filter:drop-shadow(0 7px 8px #0d394024);}
 .drone-utilities{display:flex;justify-content:flex-end;align-items:center;height:20px;padding:0 16px;color:var(--color-muted,#647b79);opacity:0;transition:opacity .2s;}.drone-utilities>span{display:flex;align-items:center;gap:4px;font-size:9px;}.drone-utilities button{display:grid;place-items:center;width:23px;height:23px;border-radius:50%;background:var(--bg-base,#fff);border:1px solid var(--border-base,#cfded8);}
 .airtwin-drone:hover .drone-utilities,.airtwin-drone:focus-within .drone-utilities{opacity:1;}
 .drone-launch:focus-visible,.drone-docked:focus-visible,.drone-utilities button:focus-visible{outline:2px solid #2aaf99;outline-offset:4px;border-radius:12px;}
@@ -13,4 +12,4 @@
 .drone-model::after{content:"";position:absolute;bottom:5px;left:25%;width:50%;height:10px;background:#152a3b24;border-radius:50%;filter:blur(6px);z-index:-1;}
 .drone-launch:hover .drone-model,.drone-launch:focus-visible .drone-model{filter:drop-shadow(0 0 6px #5cdded45);}
 .drone-model-fallback{position:absolute;inset:30% 32%;display:grid;place-items:center;border:2px solid #86d9df;border-radius:16px;background:linear-gradient(135deg,#657b8c,#162636);color:#efffff;font:bold 34px Arial;box-shadow:0 8px 16px #132e3d33;}
-@media(max-width:800px){.airtwin-drone{right:10px;bottom:90px;width:176px;}.drone-model{width:176px;height:134px;}.drone-utilities{opacity:1;}}
+@media(max-width:800px){.airtwin-drone{right:10px;top:10px;width:176px;}.drone-model{width:176px;height:134px;}.drone-utilities{opacity:1;}}

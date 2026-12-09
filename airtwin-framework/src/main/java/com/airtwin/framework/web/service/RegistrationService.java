@@ -65,10 +65,9 @@ public class RegistrationService
         {
             msg = "账户长度必须在2到20个字符之间";
         }
-        else if (password.length() < UserConstants.PASSWORD_MIN_LENGTH
-                || password.length() > UserConstants.PASSWORD_MAX_LENGTH)
+        else if (!SecurityUtils.isValidPasswordLength(password))
         {
-            msg = "密码至少12个字符，且UTF-8编码不超过72字节";
+            msg = "密码不能为空，且UTF-8编码不超过72字节";
         }
         else if (!userService.checkUserNameUnique(sysUser))
         {

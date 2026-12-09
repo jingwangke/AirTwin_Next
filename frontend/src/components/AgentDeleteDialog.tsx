@@ -1,7 +1,7 @@
 import { defineComponent, shallowRef, watch, nextTick, onScopeDispose } from 'vue';
 import { X } from 'lucide-vue-next';
 
-/** A native nested modal stays above the assistant's own modal and traps focus. */
+/** A native confirmation traps focus for the destructive conversation action. */
 export const AgentDeleteDialog=defineComponent((props:{open:boolean;title?:string;busy:boolean;error?:string;onCancel:()=>void;onConfirm:()=>void})=>{
   const panel=shallowRef<HTMLDialogElement|null>(null),cancel=shallowRef<HTMLButtonElement|null>(null);
   watch(()=>props.open,async open=>{await nextTick();if(open&&!panel.value?.open){panel.value?.showModal();cancel.value?.focus();}else if(!open)panel.value?.close();},{immediate:true});

@@ -4,7 +4,6 @@ import { createRouter, createWebHistory } from 'vue-router'
 import { VueQueryPlugin, QueryClient } from '@tanstack/vue-query'
 import App from './App'
 import { LivePage } from './pages/LivePage'
-import './styles.css'
 import './typography.css'
 const router=createRouter({history:createWebHistory(),routes:[
   {path:'/',component:LivePage},

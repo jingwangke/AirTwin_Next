@@ -21,12 +21,14 @@ import tools.jackson.databind.json.JsonMapper;
 @Service
 @DependsOn("airTwinFlyway")
 public class AgentService {
+    private static final String PROMPT_VERSION="airtwin-agent-v7";
+    private static final Set<String> UI_CONTEXT_KEYS=Set.of("selectedStationId","activeHeightM","activeMetric","focusedUavId");
     public record Request(@NotBlank @Size(max=4000) String message,
         String sceneId,@Min(1) Integer sceneVersion,
         @Pattern(regexp="[0-9a-fA-F-]{36}") String sourceJobId,
         @NotBlank @Pattern(regexp="[A-Za-z0-9_-]{1,64}") String requestKey, @Size(max=20) List<@NotBlank String> assetIds,
         @Pattern(regexp="[0-9a-fA-F-]{36}") String conversationId,
-        @Pattern(regexp="[a-z0-9_-]{1,40}") String modelProfile) {}
+        @Pattern(regexp="[a-z0-9_-]{1,40}") String modelProfile,Map<String,Object> uiContext) {}
     public record Reply(@NotBlank @Size(max=4000) String message) {}
     public record Confirm(@NotBlank @Pattern(regexp="[a-f0-9]{64}") String proposalHash,Boolean acknowledgeDeletion) {}
     public record Tool(@NotBlank String leaseToken,@NotBlank @Size(max=64) String name,@NotNull Map<String,Object> arguments) {}
@@ -83,6 +85,39 @@ public class AgentService {
         return result;
     }
     private void event(String id,String name,Object payload) {mapper.event(id,name,encode(payload));}
+    static Map<String,Object> normalizeUiContext(Map<?,?> input,JsonMapper json) {
+        if(input==null||input.isEmpty())return null;
+        if(input.size()>UI_CONTEXT_KEYS.size())throw new ServiceException("uiContext 含不支持的字段",400);
+        var result=new LinkedHashMap<String,Object>();
+        for(var entry:input.entrySet()) {
+            if(!(entry.getKey() instanceof String key)||!UI_CONTEXT_KEYS.contains(key))
+                throw new ServiceException("uiContext 含不支持的字段",400);
+            Object value=entry.getValue();
+            if("activeHeightM".equals(key)) {
+                if(!(value instanceof Number number)||!Double.isFinite(number.doubleValue()))
+                    throw new ServiceException("uiContext 高度必须为有限数值",400);
+                double height=number.doubleValue();
+                result.put(key,height==0?0.0:height);
+            } else {
+                if(!(value instanceof String text)||text.length()>256||text.isBlank()||text.codePoints().anyMatch(Character::isISOControl))
+                    throw new ServiceException("uiContext 文本格式无效或过长",400);
+                result.put(key,text);
+            }
+        }
+        if(json.writeValueAsString(result).getBytes(StandardCharsets.UTF_8).length>2048)
+            throw new ServiceException("uiContext 数据超过 2048 字节",400);
+        return result;
+    }
+    static void normalizeRequestUiContext(Map<String,Object> request,JsonMapper json) {
+        Object context=request.get("uiContext");
+        if(context!=null&&!(context instanceof Map<?,?>))throw new ServiceException("uiContext 格式无效",400);
+        var normalized=normalizeUiContext((Map<?,?>)context,json);
+        if(normalized==null)request.remove("uiContext");
+        else request.put("uiContext",normalized);
+    }
+    static String auditStatus(Object value) {
+        return value instanceof Boolean passed ? (passed ? "通过" : "未通过") : "暂无记录";
+    }
     private long owner(Map<String,Object> r) {return ((Number)r.get("owner_id")).longValue();}
     private String project(Map<String,Object> r) {return (String)r.get("project_id");}
     private Integer version(Map<String,Object> r) {return r.get("scene_version") instanceof Number n?n.intValue():null;}
@@ -92,19 +127,24 @@ public class AgentService {
         if(!enabled)throw error("AI 助手未启用；手动计算仍可使用",503);
         writable(owner,project);
         activeUser(owner,false);
-        String request=encode(input);
+        // Viewport hints are untrusted data. They never replace the pinned scene or authorization.
+        var uiContext=normalizeUiContext(input.uiContext(),json);
+        var pinned=json.readValue(encode(new Request(input.message(),input.sceneId(),input.sceneVersion(),input.sourceJobId(),
+            input.requestKey(),input.assetIds(),input.conversationId(),input.modelProfile(),uiContext)),Map.class);
+        if(uiContext==null)pinned.remove("uiContext");
+        else pinned.put("uiContext",uiContext);
         var prior=mapper.byKey(owner,input.requestKey());
         if(!prior.isEmpty()) {
             var old=prior.get(0);
-            var previous=json.readValue((String)old.get("request_json"),Map.class);var supplied=json.readValue(request,Map.class);
+            Map<String,Object> previous=json.readValue((String)old.get("request_json"),Map.class);
+            normalizeRequestUiContext(previous,json);
             previous.remove("modelBinding");
-            previous.values().removeIf(Objects::isNull);supplied.values().removeIf(Objects::isNull);
-            if(!project.equals(old.get("project_id")) || !previous.equals(supplied))throw error("请求标识已用于其他内容",409);
+            previous.values().removeIf(Objects::isNull);pinned.values().removeIf(Objects::isNull);
+            if(!project.equals(old.get("project_id")) || !previous.equals(pinned))throw error("请求标识已用于其他内容",409);
             return decoded(old);
         }
-        var pinned=json.readValue(request,Map.class);
         pinned.put("modelBinding",models.bind(input.modelProfile()));
-        request=encode(pinned);
+        String request=encode(pinned);
         String conversation=input.conversationId();int turn=1;
         if(conversation==null){conversation=UUID.randomUUID().toString();String title=input.message().strip();mapper.createConversation(conversation,owner,project,title.substring(0,Math.min(title.length(),160)));}
         else {
@@ -128,7 +168,7 @@ public class AgentService {
         mapper.insert(id,owner,project,input.sceneId(),input.sceneVersion(),input.requestKey(),request,conversation,turn);
         capacity.reserve("AGENT",id);
         mapper.touchConversation(conversation);
-        event(id,"REQUEST_ACCEPTED",Map.of("promptVersion","airtwin-agent-v6","toolVersion",6,"conversationId",conversation,"turn",turn));
+        event(id,"REQUEST_ACCEPTED",Map.of("promptVersion",PROMPT_VERSION,"toolVersion",6,"conversationId",conversation,"turn",turn));
         execution.state("QUEUED");
         return decoded(row(owner,project,id,false));
     }
@@ -408,7 +448,7 @@ public class AgentService {
             if(full.get("result") instanceof Map<?,?> data&&data.get("paths") instanceof List<?> paths) {
                 double last=paths.stream().filter(p->p instanceof Map<?,?>).map(p->((Map<?,?>)p).get("arrivalSeconds"))
                     .filter(v->v instanceof Number).mapToDouble(v->((Number)v).doubleValue()).max().orElse(0);
-                answer="已生成 "+paths.size()+" 架无人机的真实航线，最晚完成时刻 "+last+" 秒。机间间隔审查："+data.get("continuousSeparationAuditPassed")+"；几何与通信审查："+data.get("geometryAndRadioAuditPassed")+"。可打开地图回放。来源：任务 "+job.get("id")+" 的 result.paths[].arrivalSeconds 与审查字段。";
+                answer="已生成 "+paths.size()+" 架无人机的真实航线，最晚完成时刻 "+last+" 秒。机间间隔审查："+auditStatus(data.get("continuousSeparationAuditPassed"))+"；几何与通信审查："+auditStatus(data.get("geometryAndRadioAuditPassed"))+"。可打开地图回放。来源：任务 "+job.get("id")+" 的 result.paths[].arrivalSeconds 与审查字段。";
             }
         }
         mapper.checkpoint(id,state,(String)r.get("proposal"),(String)r.get("proposal_hash"),answer,Objects.toString(job.get("error_message"),null));

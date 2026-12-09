@@ -19,8 +19,9 @@ import { stationShortLabels } from '../api/mapLabelLayout';
 import { renderMapLabels, type MapLabel } from './scene/MapLabels';
 import { MapOrientation, updateMapOrientation } from './scene/MapOrientation';
 import { radioDepthRange } from '../api/radioCameraDepth';
-import { CAMPUS_BUILDING_HEIGHT_SCALE, campusCameraPose, citySelectionCameraPose, createCampusBackdrop, scaleCampusBuildingHeight, type CampusViewMode } from './scene/CampusView';
+import { CAMPUS_BUILDING_HEIGHT_SCALE, campusCameraPose, citySelectionCameraPose, createCampusBackdrop, createCampusGroundGrid, scaleCampusBuildingHeight, type CampusViewMode } from './scene/CampusView';
 import { bindCampusNavigation } from './scene/CampusNavigation';
+import { createStationTowers, type StationTower } from './scene/StationTower';
 import { hasGuangzhouContext, loadGuangzhouContext } from './scene/GuangzhouContext';
 import type { CityMap } from '../api/cityMapArchive';
 import { CITY_MAP_BOUNDS, METERS_PER_DEGREE, type GeographicBounds } from '../api/cityMapRegion';
@@ -42,6 +43,7 @@ const BuildingScene = defineComponent((props: {
     onStationPlace?:(point:StationGroundPoint)=>void;
     onStationCancel?:()=>void;
     onStationSelect?:(id:string)=>void;
+    onStationFocus?:(id:string)=>void;
     stationDrafts?:readonly StationDraftMarker[];
     hideBuildings?:boolean;
     mission?: InspectionMission | null;
@@ -60,6 +62,7 @@ const BuildingScene = defineComponent((props: {
     const missionView = computed(() => Boolean(props.mission || props.fleetResult));
     const viewMode=shallowRef<CampusViewMode>('overview');
     const panMode=shallowRef(false);
+    const stationLabelsVisible=shallowRef(true), sectorDirectionsVisible=shallowRef(true), groundGridVisible=shallowRef(true);
     const contextLoaded=shallowRef(false);
     let applyView:undefined|((mode:CampusViewMode)=>void);
     let applyDragMode:undefined|((pan:boolean)=>void);
@@ -91,13 +94,19 @@ const BuildingScene = defineComponent((props: {
         // Keep the outline in world coordinates while its width stays in screen pixels.
         const z=.6;
         const geometry=new LineGeometry().setPositions([x0,y0,z,x1,y0,z,x1,y1,z,x0,y1,z,x0,y0,z]);
-        const casing=new LineMaterial({color:0xe7f1ed,linewidth:4,transparent:true,opacity:.8,depthWrite:false,depthTest:false});
-        const stroke=new LineMaterial({color:0x2d6b51,linewidth:2,transparent:true,opacity:.95,depthWrite:false,depthTest:false});
+        const casing=new LineMaterial({linewidth:4,transparent:true,opacity:.8,depthWrite:false,depthTest:false});
+        const stroke=new LineMaterial({linewidth:2,transparent:true,opacity:.95,depthWrite:false,depthTest:false});
+        const stopTheme=watch(dark,night=>{
+            casing.color.setHex(night?0x0f172a:0xf8fafc);
+            stroke.color.setHex(night?0x38bdf8:0x0284c7);
+            rt.invalidate();
+        },{immediate:true});
         const edge=new THREE.Group();edge.name='simulation-region-boundary';
         const outer=new Line2(geometry,casing),inner=new Line2(geometry,stroke);
         outer.renderOrder=3;inner.renderOrder=4;
         edge.add(outer,inner);rt.scene.add(edge);rt.invalidate();
-        return ()=>{edge.removeFromParent();geometry.dispose();casing.dispose();stroke.dispose();rt.invalidate();};
+        const disposables=[geometry,casing,stroke];
+        return ()=>{stopTheme();edge.removeFromParent();disposables.forEach(resource=>resource.dispose());rt.invalidate();};
     },()=>[runtime.value,regionBoundary.value]);
     const outline=shallowRef('');
     let dragStart:{id:number;point:THREE.Vector3}|null=null;
@@ -176,6 +185,7 @@ const BuildingScene = defineComponent((props: {
     }
     const mapLabels = new Set<MapLabel>();
     watch(dark,()=>runtime.value?.invalidate());
+    watch([stationLabelsVisible,sectorDirectionsVisible,groundGridVisible],()=>runtime.value?.invalidate());
     watch(()=>props.hideBuildings,()=>runtime.value?.invalidate());
     watch(()=>props.radioOverlay,()=>runtime.value?.invalidate());
     watch(()=>props.flightFraming,()=>runtime.value?.invalidate());
@@ -192,7 +202,8 @@ const BuildingScene = defineComponent((props: {
         let stopNavigation:(()=>void)|undefined;
         const scene = new THREE.Scene(), disposables: Array<{
             dispose: () => void;
-        }> = [], stations: {id:string;label:MapLabel;short:string;name:string}[] = [];
+        }> = [];
+        const stations: (StationTower&{id:string;label:MapLabel;name:string})[] = [];
         const contextAbort=new AbortController();
         const stationEvents=new AbortController();
         const draftPins=new Map<string,MapLabel>();
@@ -254,8 +265,11 @@ const BuildingScene = defineComponent((props: {
             ground.position.set(w / 2, l / 2, -.1);
             ground.renderOrder = -100;
             scene.add(ground);
+            const grid=!props.cityPreviewMap&&w>0&&l>0&&Number.isFinite(w)&&Number.isFinite(l)?createCampusGroundGrid(w,l):undefined;
+            if(grid){scene.add(grid.root);disposables.push(grid);}
             const parts: THREE.BufferGeometry[] = [];
             let buildingsMesh:THREE.Mesh|undefined;
+            let buildingEdgeMaterial:THREE.LineBasicMaterial|undefined;
             for (const building of geometry.data?.buildings ?? []) {
                 const shape = new THREE.Shape(building.rings[0].map(([x, y]) => new THREE.Vector2(x, y)));
                 shape.holes = building.rings.slice(1).map(r => new THREE.Path(r.map(([x, y]) => new THREE.Vector2(x, y))));
@@ -269,33 +283,39 @@ const BuildingScene = defineComponent((props: {
                     throw new Error('建筑网格合并失败');
                 disposables.push(merged);
                 buildingsMesh=scaleCampusBuildingHeight(new THREE.Mesh(merged,backdrop.buildings));
+                const edges=new THREE.EdgesGeometry(merged,28);
+                buildingEdgeMaterial=new THREE.LineBasicMaterial({transparent:true,depthWrite:false,toneMapped:false});
+                const outline=new THREE.LineSegments(edges,buildingEdgeMaterial);
+                outline.renderOrder=-3;
+                buildingsMesh.add(outline);
+                disposables.push(edges,buildingEdgeMaterial);
                 scene.add(buildingsMesh);
             }
-            const stationMaterial = new THREE.MeshBasicMaterial({ color: 0xb64c39 });
+            const towers=createStationTowers(span);
             const draftMaterial=new THREE.MeshBasicMaterial({color:0x3b8e61,depthTest:false,depthWrite:false});
             const draftGeometry=new THREE.SphereGeometry(1,12,8);
-            disposables.push(stationMaterial,draftMaterial,draftGeometry);
+            disposables.push(towers,draftMaterial,draftGeometry);
             const shortLabels=stationShortLabels(props.document.baseStations.map(station=>station.name||''));
             props.document.baseStations.forEach((station, i) => {
-                const position = new THREE.Vector3(station.xM, station.yM, station.heightM), ballGeometry = new THREE.SphereGeometry(Math.max(1.5, span * .003), 10, 8);
-                disposables.push(ballGeometry);
-                const ball = new THREE.Mesh(ballGeometry, stationMaterial);
-                ball.position.copy(position);
-                scene.add(ball);
+                const tower=towers.add(station);
+                scene.add(tower.root);
                 const label = window.document.createElement('button');
                 label.type = 'button';
                 label.className = 'station-label';
                 const short=shortLabels[i],name=station.name||short;
+                label.textContent=short;
                 label.title = `${name} · 高度 ${station.heightM} m`;
                 label.setAttribute('aria-label',`查看基站 ${name}`);
                 label.hidden=true;
                 label.onclick=()=>{
+                    props.onStationFocus?.(station.id);
                     if(props.onStationSelect){mapDetail.value=null;props.onStationSelect(station.id);return;}
                     const current=mapDetail.value;mapDetail.value=current?.kind==='station'&&current.short===short?null:{kind:'station',short,name,height:station.heightM};
                 };
                 element.appendChild(label);
-                const entry={element:label,object:ball,priority:0,offsetY:8};
-                stations.push({id:station.id,label:entry,short,name});
+                const entry:MapLabel={element:label,object:tower.node,priority:0,offsetY:8,
+                    enabled:()=>stationLabelsVisible.value&&tower.root.visible};
+                stations.push({...tower,id:station.id,label:entry,name});
                 mapLabels.add(entry);
             });
             let markerTap:Tap|null=null;
@@ -310,9 +330,11 @@ const BuildingScene = defineComponent((props: {
                 const ndc=pointerNdc(e,canvas);
                 if(!ndc)return;
                 ray.setFromCamera(ndc,camera);
-                const match=ray.intersectObjects(stations.map(item=>item.label.object).filter(object=>object.visible),false)[0];
-                const station=match&&stations.find(item=>item.label.object===match.object);
-                if(station){mapDetail.value=null;props.onStationSelect(station.id);}
+                const pendingIds=new Set(props.stationDrafts?.map(marker=>marker.id));
+                const visible=stations.filter(({id,root})=>root.visible&&!pendingIds.has(id));
+                const match=ray.intersectObjects(visible.flatMap(({node,mast})=>[node,mast]),false)[0];
+                const station=match&&visible.find(({root})=>match.object.parent===root);
+                if(station){mapDetail.value=null;props.onStationFocus?.(station.id);props.onStationSelect(station.id);}
             },{signal:stationEvents.signal});
             const tallestBuilding = (geometry.data?.buildings ?? []).reduce((top,b)=>Math.max(top,b.height),0) * CAMPUS_BUILDING_HEIGHT_SCALE;
             const tallest = Math.max(tallestBuilding, ...props.document.baseStations.map(s => s.heightM));
@@ -361,12 +383,18 @@ const BuildingScene = defineComponent((props: {
                 if(previousTheme!==dark.value){
                     previousTheme=dark.value;
                     backdrop.setTheme(previousTheme);
-                    stationMaterial.color.setHex(previousTheme?0xde9a83:0xb64c39);
+                    towers.setTheme(previousTheme);
+                    grid?.setTheme(previousTheme);
+                    if(buildingEdgeMaterial){
+                        buildingEdgeMaterial.color.setHex(previousTheme?0x38bdf8:0x64748b);
+                        buildingEdgeMaterial.opacity=previousTheme ? .22 : .28;
+                    }
                 }
                 // Avoid depth competition with the screen-expanded mission boundary.
                 // Buildings still write depth and can occlude the boundary normally.
                 groundMaterial.depthWrite = (props.mission?.boundary.length ?? 0) < 3;
                 if(buildingsMesh)buildingsMesh.visible=!props.hideBuildings;
+                if(grid)grid.root.visible=groundGridVisible.value;
                 const pending=props.stationDrafts??[], pendingIds=new Set(pending.map(marker=>marker.id));
                 for(const [id,label] of draftPins){if(!pendingIds.has(id))clearDraft(id,label);}
                 for(const marker of pending){
@@ -377,7 +405,7 @@ const BuildingScene = defineComponent((props: {
                         const text=window.document.createElement('span');
                         text.className='station-label station-label--draft';text.textContent=marker.id;text.hidden=true;
                         element.appendChild(text);
-                        label={element:text,object,priority:0,offsetY:12};
+                        label={element:text,object,priority:0,offsetY:12,enabled:()=>stationLabelsVisible.value};
                         draftPins.set(marker.id,label);mapLabels.add(label);
                     }
                     label.object.position.set(marker.xM,marker.yM,marker.heightM);
@@ -396,12 +424,9 @@ const BuildingScene = defineComponent((props: {
                 // Share the view, not the depth buffer: distant tiles can't reduce
                 // depth precision or intercept picks for any simulation overlay.
                 renderer!.clearDepth();
-                for(const {id,label,short,name} of stations){
-                    label.object.visible=!pendingIds.has(id);
-                    if(!label.object.visible){mapLabels.delete(label);label.element.hidden=true;continue;}
-                    mapLabels.add(label);
-                    const text=short;
-                    if(label.element.textContent!==text)label.element.textContent=text;
+                for(const {id,label,root,sectors,name} of stations){
+                    root.visible=!pendingIds.has(id);
+                    sectors.visible=sectorDirectionsVisible.value;
                     label.element.setAttribute('aria-label',(props.onStationSelect?'编辑基站 ':'查看基站 ')+name);
                 }
                 renderer!.render(scene, camera);
@@ -429,10 +454,30 @@ const BuildingScene = defineComponent((props: {
       {props.onBrowseScene&&<button type="button" class="btn secondary campus-scene-button" onClick={props.onBrowseScene}>场景</button>}
       <button type="button" class="btn secondary" aria-pressed={viewMode.value==='overview'} onClick={()=>selectView('overview')}>{props.cityPreviewMap?'俯视':'总览'}</button>
       <button type="button" class="btn secondary" aria-pressed={viewMode.value==='perspective'} onClick={()=>selectView('perspective')}>{props.cityPreviewMap?'倾斜':'近景'}</button>
-      <button type="button" class="btn secondary campus-view-tool" aria-pressed={panMode.value} title={panMode.value?'恢复左键旋转':'启用左键平移（也可按住 Shift 拖动）'} aria-label="左键平移" onClick={togglePanMode}><Hand size={15} aria-hidden="true"/></button>
-      <button type="button" class="btn secondary campus-view-tool" title="重置视角" aria-label="重置视角" onClick={()=>applyView?.(viewMode.value)}><RotateCcw size={15}/></button>
+      <button type="button" class="btn secondary campus-view-tool" aria-pressed={panMode.value} title={panMode.value?'恢复左键旋转':'启用左键平移（也可按住 Shift 拖动）'} aria-label="左键平移" onClick={togglePanMode}><Hand size={14} aria-hidden="true"/>平移</button>
+      <button type="button" class="btn secondary campus-view-tool" title="重置视角" aria-label="重置视角" onClick={()=>applyView?.(viewMode.value)}><RotateCcw size={14} aria-hidden="true"/>复位</button>
+      <div class="campus-layer-controls" role="group" aria-label="三维显示图层">
+        <button type="button" class="btn secondary" aria-pressed={stationLabelsVisible.value} onClick={()=>{stationLabelsVisible.value=!stationLabelsVisible.value;}}>基站标签</button>
+        <button type="button" class="btn secondary" aria-pressed={sectorDirectionsVisible.value} onClick={()=>{sectorDirectionsVisible.value=!sectorDirectionsVisible.value;}}>扇区朝向</button>
+        <button type="button" class="btn secondary" aria-pressed={!props.cityPreviewMap&&groundGridVisible.value} disabled={!!props.cityPreviewMap}
+            title={props.cityPreviewMap?'城市预览不显示 100 m 坐标网格':'100 m 次网格 · 500 m 主网格'} onClick={()=>{groundGridVisible.value=!groundGridVisible.value;}}>地面网格</button>
+      </div>
     </div>}
     {slots.tools?.()}
+    {detail&&<div class="map-feature-detail-row"><section class="map-feature-detail" aria-label={detail.kind==='station'?'基站详情':'巡检点详情'}>
+      <header>{detail.kind==='station'?<Radio size={14}/>:<MapPin size={14}/>}
+        <strong>{detail.kind==='station'?detail.short:detail.point.id}</strong>
+        <span>{detail.kind==='station'?'基站':'巡检点'}</span>
+        <button type="button" aria-label="关闭地图详情" onClick={()=>{mapDetail.value=null;}}><X size={15}/></button>
+      </header>
+      {detail.kind==='station'?<><p>{detail.name}</p><dl><dt>高度</dt><dd>{detail.height} m</dd></dl></>:<dl>
+        <dt>所属无人机</dt><dd>{detail.point.uavId??'待分配'}</dd>
+        <dt>X / Y / 高度</dt><dd>{detail.point.position.map(v=>v.toFixed(1)).join(' / ')} m</dd>
+        <dt>计划停留</dt><dd>{detail.point.dwellSeconds.toFixed(1)} s</dd>
+        {detail.point.timing&&<><dt>计划到达</dt><dd>{detail.point.timing.arrival.toFixed(1)} s</dd>
+          <dt>计划离开</dt><dd>{detail.point.timing.departure.toFixed(1)} s</dd></>}
+      </dl>}
+    </section></div>}
     </div>}
     {runtime.value&&props.radioOverlay&&<RadioOverlay runtime={runtime.value} value={props.radioOverlay.value} selectedMetric={props.radioOverlay.metric}
       shape={props.radioOverlay.shape} opacity={props.radioOverlay.opacity} planningBackdrop={props.radioOverlay.planningBackdrop}
@@ -455,23 +500,9 @@ const BuildingScene = defineComponent((props: {
         onPointerdown={beginPlacement} onPointerup={placeStation} onPointercancel={cancelPlacementTap}
         onLostpointercapture={cancelPlacementTap}
         onKeydown={(event:KeyboardEvent)=>{if(event.key==='Escape')props.onStationCancel?.();}}/>}
-    {detail&&<section class="map-feature-detail" aria-label={detail.kind==='station'?'基站详情':'巡检点详情'}>
-      <header>{detail.kind==='station'?<Radio size={14}/>:<MapPin size={14}/>}
-        <strong>{detail.kind==='station'?detail.short:detail.point.id}</strong>
-        <span>{detail.kind==='station'?'基站':'巡检点'}</span>
-        <button type="button" aria-label="关闭地图详情" onClick={()=>{mapDetail.value=null;}}><X size={15}/></button>
-      </header>
-      {detail.kind==='station'?<><p>{detail.name}</p><dl><dt>高度</dt><dd>{detail.height} m</dd></dl></>:<dl>
-        <dt>所属无人机</dt><dd>{detail.point.uavId??'待分配'}</dd>
-        <dt>X / Y / 高度</dt><dd>{detail.point.position.map(v=>v.toFixed(1)).join(' / ')} m</dd>
-        <dt>计划停留</dt><dd>{detail.point.dwellSeconds.toFixed(1)} s</dd>
-        {detail.point.timing&&<><dt>计划到达</dt><dd>{detail.point.timing.arrival.toFixed(1)} s</dd>
-          <dt>计划离开</dt><dd>{detail.point.timing.departure.toFixed(1)} s</dd></>}
-      </dl>}
-    </section>}
     </div>
     {missionView.value && <MissionOverlay runtime={runtime.value} mapLabels={mapLabels} mission={props.mission} result={props.fleetResult} focusedId={props.focusedAircraft} trackLiftM={props.flightFraming?.liftM} onTime={props.onReplayTime} onReplan={props.onReplan} onWaypoint={openWaypoint}/>}
   </div>;
     };
-}, { name: "BuildingScene", props: ["project", "document", "version", "cityPreviewMap", "focusBounds", "viewReset", "onBrowseScene", "regionBoundary", "pickingRegion", "onRegionDraw", "onRegionCancel", "pickingStation", "onStationPlace", "onStationCancel", "onStationSelect", "stationDrafts", "hideBuildings", "radioView", "radioOverlay", "flightFraming", "mission", "fleetResult", "focusedAircraft", "onReplayTime", "onReplan"], inheritAttrs: false });
+}, { name: "BuildingScene", props: ["project", "document", "version", "cityPreviewMap", "focusBounds", "viewReset", "onBrowseScene", "regionBoundary", "pickingRegion", "onRegionDraw", "onRegionCancel", "pickingStation", "onStationPlace", "onStationCancel", "onStationSelect", "onStationFocus", "stationDrafts", "hideBuildings", "radioView", "radioOverlay", "flightFraming", "mission", "fleetResult", "focusedAircraft", "onReplayTime", "onReplan"], inheritAttrs: false });
 export default BuildingScene;

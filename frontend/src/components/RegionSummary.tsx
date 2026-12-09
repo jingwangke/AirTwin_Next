@@ -38,6 +38,7 @@ export const RegionSummary = defineComponent((props: {
     pickingStation?: boolean;
     onPickStation?:(active:boolean)=>void;
     onDraftMarkers?:(markers:StationDraftMarker[])=>void;
+    onStationFocus?:(id:string,open:boolean)=>void;
     onSaved: (project: string, scene: SceneSnapshot, keepOpen: boolean) => void;
     onOpenCurrent: () => void;
     onReload: () => void;
@@ -198,7 +199,7 @@ export const RegionSummary = defineComponent((props: {
                 {asset.data && <p>{(asset.data.byte_size / 1000000).toFixed(2)} MB · {document.geometrySettings?.inputCoordinates ?? 'WGS84'}</p>}
                 {asset.error && <p role="alert">建筑文件信息加载失败 <button onClick={() => void asset.refetch()}>重试</button></p>}
             </>}
-            <div class="station-heading">
+            <div class="station-heading" id="region-stations">
                 <h4>基站数据</h4>
                 {baseStations.length>0 && !draft && (historical.value
                     ? <button type="button" class="btn secondary" onClick={props.onOpenCurrent}>打开当前版本</button>
@@ -221,6 +222,7 @@ export const RegionSummary = defineComponent((props: {
                 <fieldset disabled={saving.value || historical.value && !!draft || conflict.value}>
                     {formStations.map((station, i) => <details key={station.id} data-station-id={station.id}
                         open={draft ? focusedStation.value ? station.id===focusedStation.value : i===0 : undefined}
+                        onToggle={(e:Event)=>props.onStationFocus?.(station.id,(e.currentTarget as HTMLDetailsElement).open)}
                         data-station-draft={addedIds.value.has(station.id)?'true':undefined}>
                         <summary>{station.name || station.id} · {station.sectors.length} 扇区{addedIds.value.has(station.id)?' · 待保存':''}</summary>
                         <div class="station-details-body">
@@ -271,4 +273,4 @@ export const RegionSummary = defineComponent((props: {
             </form>
         </section>;
     };
-}, { name: 'RegionSummary', props: ['project', 'snapshot', 'currentVersion', 'mapEditable', 'mapAction', 'pickingStation', 'onPickStation', 'onDraftMarkers', 'onSaved', 'onOpenCurrent', 'onReload'], inheritAttrs: false });
+}, { name: 'RegionSummary', props: ['project', 'snapshot', 'currentVersion', 'mapEditable', 'mapAction', 'pickingStation', 'onPickStation', 'onDraftMarkers', 'onStationFocus', 'onSaved', 'onOpenCurrent', 'onReload'], inheritAttrs: false });

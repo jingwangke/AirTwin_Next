@@ -15,12 +15,13 @@ import { ResultsPanel } from '../components/results/ResultsPanel';
 import { Sidebar } from '../components/sidebar/Sidebar';
 import { useConsoleStore } from '../store/consoleStore';
 import type { ConsoleData } from '../types';
+import '../styles.css';
 export const SimulationConsolePage = defineComponent((props: {}, { slots }) => {
     const route = useRoute();
     return () => {
         const { projectId = 'wushan', runId = 'R-0248' } = route.params as Record<string, string>;
         // Remount route-scoped mutation observers; an old in-flight response cannot edit a different run.
-        return <ConsoleWorkbench key={`${projectId}/${runId}`} projectId={projectId} runId={runId}/>;
+        return <div class="simulation-console"><ConsoleWorkbench key={`${projectId}/${runId}`} projectId={projectId} runId={runId}/></div>;
     };
 }, { name: "SimulationConsolePage", props: [], inheritAttrs: false });
 const ConsoleWorkbench = defineComponent((props: {
